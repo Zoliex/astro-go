@@ -1,22 +1,22 @@
-# Compilation d'Astro-Go
+# Building Astro-Go
 
-Astro-Go repose sur **ESP-IDF v5.3** (cible `esp32s3` pour le PCB **Astro-Go V2.1.0**) et utilise [`rg_tool.py`](rg_tool.py) pour orchestrer la compilation multi-applications, la génération d'image complète (`.img`) et la programmation du numéro de série NVS.
+Astro-Go uses **ESP-IDF v5.3** (target `esp32s3` for the **Astro-Go V2.1.0** PCB) and [`rg_tool.py`](rg_tool.py) to coordinate multi-app builds, full `.img` packing, and NVS serial programming.
 
-> Pour une utilisation graphique simplifiée (Windows, Linux, macOS), consulte le [Guide AstroGO Flasher](docs/ASTRO_FLASHER_GUIDE.md).
+> For a simple graphical workflow on Windows, Linux, and macOS, see the [astro-go flasher User Guide](docs/ASTRO_FLASHER_GUIDE.md).
 
 ---
 
-## 1. Prérequis
+## 1. Prerequisites
 
 - **[ESP-IDF v5.3](https://docs.espressif.com/projects/esp-idf/en/release-v5.3/esp32s3/get-started/index.html)**
 - **Python 3.10+**
-- *(Optionnel, pour l'interface graphique)* `pip install -r requirements-studio.txt`
+- *(Optional, for GUI flasher)* `pip install -r requirements-studio.txt`
 
-Les versions des composants gérés (`esp_tinyusb` / `tinyusb`) sont verrouillées dans `launcher/dependencies.lock` et téléchargées automatiquement par ESP-IDF lors du premier build.
+Managed components (`esp_tinyusb` / `tinyusb`) are pinned in `launcher/dependencies.lock` and downloaded automatically by ESP-IDF on the first build.
 
 ---
 
-## 2. Activer l'environnement ESP-IDF
+## 2. Activate ESP-IDF
 
 ### Linux / macOS
 ```bash
@@ -31,52 +31,53 @@ $env:IDF_TOOLS_PATH = "C:\Espressif"
 
 ---
 
-## 3. Commandes principales (`rg_tool.py`)
+## 3. Common Commands (`rg_tool.py`)
 
-Utilise `python3` sur Linux/macOS et `python` sur Windows.
+Use `python3` on Linux/macOS and `python` on Windows.
 
-| Action | Commande |
+| Action | Command |
 | :--- | :--- |
-| Compiler les 5 apps | `python3 rg_tool.py --target astro-go build` |
-| Compiler + générer l'image `.img` complète | `python3 rg_tool.py --target astro-go build-img` |
-| Compiler + flasher une installation vierge | `python3 rg_tool.py --target astro-go --port /dev/ttyACM0 install --serial RGC001` |
-| Flasher uniquement le `launcher` | `python3 rg_tool.py --target astro-go --port /dev/ttyACM0 flash launcher` |
-| Écrire uniquement le SN PCB en NVS | `python3 rg_tool.py --target astro-go --port /dev/ttyACM0 --serial RGC001 set-serial` |
-| Moniteur série | `python3 rg_tool.py --target astro-go --port /dev/ttyACM0 monitor launcher` |
-| Build propre (`clean` + `.img`) | `python3 rg_tool.py --target astro-go release` |
+| Build all 5 apps | `python3 rg_tool.py --target astro-go build` |
+| Build + pack complete `.img` | `python3 rg_tool.py --target astro-go build-img` |
+| Build + full virgin install | `python3 rg_tool.py --target astro-go --port /dev/ttyACM0 install --serial RGC001` |
+| Flash `launcher` only | `python3 rg_tool.py --target astro-go --port /dev/ttyACM0 flash launcher` |
+| Write NVS PCB serial only | `python3 rg_tool.py --target astro-go --port /dev/ttyACM0 --serial RGC001 set-serial` |
+| Serial monitor | `python3 rg_tool.py --target astro-go --port /dev/ttyACM0 monitor launcher` |
+| Clean release build (`.img`) | `python3 rg_tool.py --target astro-go release` |
 
-> Sur **macOS**, remplace `/dev/ttyACM0` par `/dev/cu.usbmodem*`. Sur **Windows**, remplace par `COM8` (ou le port affiché dans le Gestionnaire de périphériques).
+> On **macOS**, replace `/dev/ttyACM0` with `/dev/cu.usbmodem*`. On **Windows**, use your `COMx` port.
 
-### Applications disponibles
-- `launcher` : menu Astro-Go Cosmic, BLE Companion v2.1, USB MSC, animation de démarrage (`1280 Ko`)
-- `retro-core` : NES, SNES, GB, GBC, Game & Watch, SMS/GG/COL, PCE, Lynx (`1280 Ko`)
-- `prboom-go` : DOOM (`1024 Ko`)
-- `gwenesis` : Sega Mega Drive / Genesis (`1280 Ko`)
-- `fmsx` : MSX / MSX2 (`896 Ko`)
+### Applications
+- `launcher`: Astro-Go Cosmic UI, BLE Companion v2.1, USB MSC, boot animation (`1280 KB`)
+- `retro-core`: NES, SNES, GB, GBC, Game & Watch, SMS/GG/COL, PCE, Lynx (`1280 KB`)
+- `prboom-go`: DOOM (`1024 KB`)
+- `gwenesis`: Sega Mega Drive / Genesis (`1280 KB`)
+- `fmsx`: MSX / MSX2 (`896 KB`)
 
 ---
 
-## 4. Flasher une image `.img` directement avec `esptool`
+## 4. Direct Flash with `esptool`
 
 ```bash
-esptool.py --chip esp32s3 -p /dev/ttyACM0 -b 460800 write_flash --flash_size detect 0x0 astro-go_1.0.0-nightly_astro-go.img
+esptool.py --chip esp32s3 -p /dev/ttyACM0 -b 460800 write_flash --flash_size detect 0x0 astro-go_1.0.0_astro-go.img
 ```
 
 ---
 
-## 5. Régénérer les assets (optionnel)
+## 5. Regenerating Assets (Optional)
 
 ```bash
-python3 tools/build_boot_assets.py              # Sprites + audio de boot + aperçus
-python3 tools/build_boot_assets.py --keep-audio # Garde assets/boot_anim/audio/boot.wav
-python3 tools/build_console_logos.py            # Logos des consoles
-python3 tools/build_astro_font.py               # Police Astro 8-bit
-python3 tools/build_ui_assets.py                # Icônes et boutons UI
+python3 tools/build_boot_assets.py              # Boot sprites + chiptune audio + previews
+python3 tools/build_boot_assets.py --keep-audio # Keep custom assets/boot_anim/audio/boot.wav
+python3 tools/build_console_logos.py            # Console logos
+python3 tools/build_astro_font.py               # Astro 8-bit font
+python3 tools/build_ui_assets.py                # UI icons & buttons
+python3 tools/build_hourglass.py                # Hourglass bitmap
 ```
 
 ---
 
-## 6. Build Docker
+## 6. Docker Build
 
 ```bash
 docker build -t astro-go:latest .
@@ -85,11 +86,11 @@ docker run --rm -v "$(pwd)/out:/out" astro-go:latest sh -c "cp /app/astro-go_*.i
 
 ---
 
-## 7. Autres guides développeur
+## 7. Related Guides
 
-- [docs/ASTRO_FLASHER_GUIDE.md](docs/ASTRO_FLASHER_GUIDE.md) — interface graphique **AstroGO Flasher**
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — architecture technique complète
-- [docs/ASTRO_MOBILE_PROTOCOL.md](docs/ASTRO_MOBILE_PROTOCOL.md) — protocole BLE Companion v2.1
-- [PORTING.md](PORTING.md) — porter Astro-Go / Retro-Go vers une autre carte
-- [THEMING.md](THEMING.md) — créer un thème
-- [LOCALIZATION.md](LOCALIZATION.md) — ajouter/modifier une traduction
+- [docs/ASTRO_FLASHER_GUIDE.md](docs/ASTRO_FLASHER_GUIDE.md) — **astro-go flasher** GUI guide
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — full technical architecture
+- [docs/ASTRO_MOBILE_PROTOCOL.md](docs/ASTRO_MOBILE_PROTOCOL.md) — BLE Companion v2.1 protocol
+- [PORTING.md](PORTING.md) — porting to new ESP32 hardware
+- [THEMING.md](THEMING.md) — custom UI themes
+- [LOCALIZATION.md](LOCALIZATION.md) — translations

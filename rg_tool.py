@@ -176,7 +176,7 @@ def validate_serial(val):
         return None
     s = val.strip()
     if not re.match(r"^[A-Za-z0-9._-]{1,31}$", s):
-        raise ValueError("Format invalide (1-31 caractères : A-Z, a-z, 0-9, '.', '_', '-')")
+        raise ValueError("Invalid serial format (1-31 chars: A-Z, a-z, 0-9, '.', '_', '-')")
     return s
 
 
@@ -186,14 +186,14 @@ def resolve_serial(cli_serial, required=False):
     if sys.stdin.isatty():
         while True:
             prompt = (
-                "Numéro de série à inscrire dans la carte (ex: AG-2026-0001) : "
+                "Serial number to write to NVS (e.g. RGC001): "
                 if required
-                else "Numéro de série à inscrire dans la carte (ex: AG-2026-0001, Entrée pour conserver l'actuel) : "
+                else "Serial number to write to NVS (e.g. RGC001, press Enter to keep current): "
             )
             raw = input(prompt).strip()
             if not raw:
                 if required:
-                    print("Le numéro de série est obligatoire.")
+                    print("Serial number is required.")
                     continue
                 return None
             try:
@@ -201,7 +201,7 @@ def resolve_serial(cli_serial, required=False):
             except ValueError as err:
                 print(err)
     if required:
-        raise ValueError("Numéro de série requis (--serial <VALEUR>).")
+        raise ValueError("Serial number required (--serial <VALUE>).")
     return None
 
 
@@ -264,7 +264,7 @@ parser.add_argument(
     "--fatsize", help="Add FAT storage partition of provided size (500K, 5M,...) to the built image."
 )
 parser.add_argument(
-    "--serial", help="Numéro de série à inscrire dans la partition NVS (ex: AG-2026-0001)"
+    "--serial", help="Device serial number to write to NVS partition (e.g. RGC001)"
 )
 args = parser.parse_args()
 

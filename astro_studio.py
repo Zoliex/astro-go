@@ -259,7 +259,7 @@ def read_version_file() -> str:
                 return ver
         except OSError:
             pass
-    return "1.0.0-nightly"
+    return "1.0.0"
 
 
 def write_version_file(version: str) -> None:

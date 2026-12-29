@@ -1,35 +1,36 @@
-# Astro-Go 1.0.0-nightly (2026-12-30)
+# Astro-Go 1.0.0 (2026-12-30)
 
-Première version **Astro-Go** dédiée au matériel **Retro Console Hardware V2.1.0 (`ESP32-S3-WROOM-1-N16R8`)**, basée sur Retro-Go 1.46 et portée sous **ESP-IDF v5.3**.
+First stable **Astro-Go** release for **Retro Console Hardware V2.1.0 (`ESP32-S3-WROOM-1-N16R8`)**, forked from Retro-Go 1.46 and ported to **ESP-IDF v5.3**.
 
-### Nouveau matériel & stabilité
-- Nouvelle cible `astro-go` (écran `ST7789T3` `320×240` SPI Mode 3, microSD `SPI2_HOST`, DAC I2S `PCM5102A` + `PAM8406`, boutons GPIO + ADC1, bus I2C0 partagé @ `100 kHz`).
-- Correctif `adc_ll_rtc_reset()` sur ESP32-S3 avant la première lecture ADC pour éliminer les boucles de panic WDT après reset USB/logiciel.
-- Table de partitions 16 Mo redimensionnée pour donner de la marge aux 5 applications (`launcher` `1280K`, `retro-core` `1280K`, `prboom-go` `1M`, `gwenesis` `1280K`, `fmsx` `896K`).
-- Numéro de série composite infalsifiable `<ID_NVS>-<SN_ESP_EFUSE>` (NVS `astro/serial` + MAC eFuse usine).
+### Hardware & Stability
+- New `astro-go` target (`ST7789T3` `320×240` SPI Mode 3, microSD `SPI2_HOST`, `PCM5102A` I2S DAC + `PAM8406`, GPIO + ADC1 controls, shared I2C0 @ `100 kHz`).
+- Preventive `adc_ll_rtc_reset()` on ESP32-S3 before the first ADC read to prevent RTC SAR ADC watchdog loops after mid-conversion USB/SW resets.
+- Expanded 16 MB OTA partition table with headroom for all 5 apps (`launcher` `1280K`, `retro-core` `1280K`, `prboom-go` `1M`, `gwenesis` `1280K`, `fmsx` `896K`).
+- Tamper-proof composite serial number `<NVS_ID>-<EFUSE_MAC_HEX>` (`astro/serial` + factory eFuse MAC).
 
-### Interface Astro-Go Cosmic & animation de boot
-- Nouvelle police arcade **Astro 8-bit** proportionnelle et 4 thèmes (`Astro Mars`, `Deep Space`, `Solar Flare`, `Classic`).
-- Roue d'accueil sans encadré avec logos authentiques de consoles (opacité réduite et verrouillage des consoles vides) + options pour masquer les consoles vides à l'accueil et dans les listes.
-- Mode liste modernisé avec barre de recherche rapide, aperçu de jaquettes prioritaire et raccourcis graphiques.
-- Animation de démarrage rétro 8-bit interactive (Mars, martien, fusée, décollage vers la Lune, explosion, logo `ASTROGO` années 80, spinner `Démarrage`), fondu du rétroéclairage et personnalisation via `/sd/retro-go/boot/` ou Python.
+### Astro-Go Cosmic UI & Boot Animation
+- Custom proportional **Astro 8-bit** font and 4 themes (`Astro Mars`, `Deep Space`, `Solar Flare`, `Classic`).
+- Frameless home wheel with authentic console logos (dimmed/locked when empty) and options to hide empty consoles on home and/or in lists.
+- Modernized game list with quick search bar, priority artwork preview, and graphical button hints.
+- Interactive 8-bit Mars boot animation (launchpad, waving alien, rocket liftoff, Moon explosion, 1980s `ASTROGO` logo, loading spinner) with cold-boot backlight fade-in and `/sd/retro-go/boot/` override support.
+- Native PNG screenshot support in **both launcher and emulators** (`MENU -> Debug -> Save screenshot`, saved incrementally to `/sd/screenshots/shot_0001.png`).
 
-### Batterie, USB MSC, audio & haptique
-- Pont I2C `STM32F103C8T6` (`0x42`) ↔ `MAX17048` (`0x36`) avec validation **CRC-8/SMBus** et tolérance aux erreurs transitoires I2C.
-- Détection de charge instantanée pilotée exclusivement par le câble USB (`rg_system_usb_data_connected()`, timeout `250 ms` au débranchement).
-- Icône batterie centrée verticalement avec le `%` (option affichable), bordure cyan / remplissage vert émeraude / éclair doré en charge, et **OSD batterie en jeu** (toast branchement `2,5 s`, alerte faible `<= 10 %` ou flags `0x04`/`0x20`, alerte critique `<= 5 %` ou flag `0x08`, arrêt propre `0x10`) + alertes haptiques.
-- Pilote haptique **DRV2605L** (profil ERM boucle fermée `TS2200 Library C`) avec auto-détection I2C **`{0x5A, 0x5B}`**, calibration persistée et auto-récupération.
-- Mode **Clé USB MSC** (TinyUSB) avec popup épuré, barre de progression temps réel et descripteur série dynamique.
-- Courbe de volume audio logarithmique (`36 dB`), plafond configurable (`RG_AUDIO_MAX_VOLUME = 10%`), boutons `Vol+`/`Vol−` avec répétition et OSD volume en bas à droite.
+### Battery, USB MSC, Audio & Haptics
+- `STM32F103C8T6` (`0x42`) ↔ `MAX17048` (`0x36`) I2C bridge with **CRC-8/SMBus** validation and transient read resilience.
+- Instant USB-driven charging detection (`rg_system_usb_data_connected()`, `250 ms` unplug timeout) replacing slow `CRATE`-based latency.
+- Vertically centered battery icon & `%` readout, cyan border / emerald fill / gold lightning bolt while charging, and **in-game battery OSD** (plug-in toast, low `<= 10%` / `0x04` / `0x20`, critical `<= 5%` / `0x08`, clean shutdown `0x10`) + haptic alerts.
+- **DRV2605L** closed-loop coin ERM driver (`TS2200 Library C`) with automatic **`{0x5A, 0x5B}`** I2C address detection, persisted calibration, and auto-recovery.
+- **USB Drive Mode (TinyUSB MSC)** with streamlined popup, real-time progress bar, and dynamic serial descriptor.
+- `36 dB` logarithmic audio volume curve, configurable max cap (`RG_AUDIO_MAX_VOLUME = 10%`), `Vol+`/`Vol−` repeat, and bottom-right volume OSD.
 
-### Connectivité & persistance
-- **Bluetooth BLE Companion v2.1 (NimBLE)** actif dès le boot et dans tous les menus/popups (Wi-Fi masqué pour libérer Flash/RAM) : `status`, `consoles` (`include_empty`), `games`, `ls`, `mkdir`, `rm`, `mv`, `get_settings`/`set_settings`, `export_config`, `favorites`/`favorite_set`, `launch`, `input`, `power`, `put_*` et streaming rapide `get_stream`/`get_ack`.
-- Synchronisation bidirectionnelle de la configuration dans `/sd/retro-go/config/settings.json`.
+### Connectivity & Config Sync
+- **BLE Companion v2.1 (NimBLE)** active from boot and inside menus/dialogs (Wi-Fi hidden to save Flash/RAM): `status`, `consoles` (`include_empty`), `games`, `ls`, `mkdir`, `rm`, `mv`, `get_settings`/`set_settings`, `export_config`, `favorites`/`favorite_set`, `launch`, `input`, `power`, `put_*`, and windowed `get_stream`/`get_ack`.
+- Bidirectional configuration sync with `/sd/retro-go/config/settings.json`.
 
-### Outillage & documentation
-- **AstroGO Flasher (`astro_studio.py`)** adapté et testé pour **Windows, Linux et macOS** (détection ESP-IDF, déduplication `/dev/cu.*` sur macOS, astuce `dialout`/`uucp` sur Linux, lecture NVS/partitions, barre d'usage Flash, écriture SN seul, installation vierge).
-- `rg_tool.py` et `tools/mkfw.py` rendus multiplateformes (suppression de `shell=True` sur Windows, résolution automatique de Python et des outils ESP-IDF).
-- Workflows GitHub Actions ESP-IDF v5.3 ([`.github/workflows/ci.yml`](.github/workflows/ci.yml) et [`.github/workflows/release.yml`](.github/workflows/release.yml)) + documentation complète (`README.md`, `docs/ASTRO_FLASHER_GUIDE.md`, `docs/ARCHITECTURE.md`, `BUILDING.md`).
+### Tooling, Documentation & CI/CD
+- **astro-go flasher (`astro_studio.py`)**, `rg_tool.py`, and `tools/mkfw.py` adapted for **Windows, Linux, and macOS** (lowercase launchers `launch_astro_studio.bat` & `launch_astro_studio.sh`).
+- Full English documentation (`README.md`, `docs/ASTRO_FLASHER_GUIDE.md`, `docs/ARCHITECTURE.md`, `docs/ASTRO_MOBILE_PROTOCOL.md`, `STM32_I2C_PROTOCOL.md`, `BOOT_ANIMATION.md`, `BUILDING.md`).
+- Automated ESP-IDF v5.3 GitHub Actions CI and Release workflows + `.gitattributes` line-ending rules.
 
 
 # Retro-Go 1.46 (2025-11-07)

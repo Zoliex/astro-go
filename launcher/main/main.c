@@ -876,12 +876,18 @@ static void about_handler(rg_gui_option_t *dest)
     *dest++ = (rg_gui_option_t)RG_DIALOG_END;
 }
 
+static bool screenshot_handler(const char *filename, int width, int height)
+{
+    return gui.surface ? rg_surface_save_image_file(gui.surface, filename, width, height) : false;
+}
+
 void app_main(void)
 {
     const rg_handlers_t handlers = {
         .event = &event_handler,
         .options = &options_handler,
         .about = &about_handler,
+        .screenshot = &screenshot_handler,
     };
 
     app = rg_system_init(32000, &handlers, NULL);

@@ -2917,8 +2917,25 @@ void rg_gui_debug_menu(void)
         rg_system_restart();
         break;
     case 0x003:
-        rg_emu_screenshot(RG_STORAGE_ROOT "/screenshot.png", 0, 0);
+    {
+        const char *shot_dir = RG_STORAGE_ROOT "/screenshots";
+        char shot_path[64];
+        strcpy(shot_path, RG_STORAGE_ROOT "/screenshot.png");
+        if (rg_storage_mkdir(shot_dir))
+        {
+            for (int n = 1; n <= 9999; ++n)
+            {
+                snprintf(shot_path, sizeof(shot_path), "%s/shot_%04d.png", shot_dir, n);
+                if (!rg_storage_exists(shot_path))
+                    break;
+            }
+        }
+        if (rg_emu_screenshot(shot_path, 0, 0))
+            rg_gui_alert(_("Screenshot saved"), shot_path);
+        else
+            rg_gui_alert(_("Error"), "Failed to save screenshot");
         break;
+    }
     case 0x004:
         rg_system_save_trace(RG_STORAGE_ROOT "/trace.txt", 0);
         break;

@@ -1,61 +1,60 @@
-# Animation de démarrage Astro-Go — Personnalisation
+# Astro-Go Boot Animation — Customization Guide
 
-Au démarrage à froid (**Cold boot**), la console effectue un **fondu progressif du rétroéclairage** (`0 % → luminosité enregistrée` en `900 ms`) et affiche directement la **fusée sur Mars**, accompagnée d'un **petit martien vert** qui fait coucou, avec le texte flottant sans bandeau **`Appuyez sur A`** (aucun mot `Démarrage` au début).
+On **cold boot**, the console performs a smooth **backlight fade-in** (`0% → saved brightness` over `900 ms`) and opens on a **Mars launchpad** scene featuring a waving little green alien and the borderless prompt **`Press A`** (localized to **`Appuyez sur A`** in French).
 
-Une fois que tu appuies sur **`A`**, l'animation spatiale rétro **8-bits** (`160×120` → **2×2** `320×240` à **30 FPS**) démarre avec musique chiptune (`8,8 s`) et retour haptique (`DRV2605L`) synchronisés :
+Once you press **`A`**, the 8-bit retro sequence (`160×120` scaled **2×2** to `320×240` at **30 FPS**) plays with synchronized chiptune audio (`8.8 s`) and **`DRV2605L`** haptic effects:
 
-1. **Pas de tir sur Mars (attente)** : sol rouge dégradé avec dithering 8-bits, cratères à rebord, rochers multi-tons, crêtes montagneuses martiennes, pas de tir dédié **`launchpad.png`** (tour treillis, bras ombilical, balises, bandes jaune/noir), fusée enrichie, Saturne, petit point bleu (la Terre), petit martien qui salue, **version en haut à gauche** et texte détouré **`Appuyez sur A`**.
-2. **Compte à rebours & décollage (`0 – 2,0 s`)** : `3 / 2 / 1 / LIFT OFF!`, le martien saute de joie en levant les bras, flammes, fumée, fondu du ciel martien vers l'espace et vibrations progressives.
-3. **Vol diagonal vers la Lune (`2,0 – 4,3 s`)** : fusée à 45° fonçant droit sur la Lune avec montée en tension sonore et haptique.
-4. **Explosion sur la Lune (`4,3 – 5,6 s`)** : flash blanc/doré, fort tremblement d'écran, boule de feu multi-couches, fumée sombre, débris volants, cratère noirci, SFX d'explosion et vibration forte.
-5. **Logo `ASTROGO` années 80 (`5,6 – 8,0 s`)** : fond noirci (sans feux d'artifice) et maintien prolongé du logo **`ASTROGO / powered by retro-go`** (`136×34`) style arcade 8-bits pur (`retro-go` en dégradé cyan cosmique).
-6. **Montée du logo + fondu `Démarrage` (`8,0 – 10,8 s`)** : le logo **`ASTROGO`** glisse doucement vers le haut (`y = 42 → 12`) pendant que **`Démarrage`**, le spinner cyan à 12 points **en dessous** et la **version tout en bas** apparaissent en fondu, avant d'ouvrir le Launcher Retro-Go (thème **Astro-Go Cosmic** unifié).
+1. **Mars launchpad (idle)**: dithered Martian terrain, craters, mesas, launchpad sprite (`launchpad.png`), rocket, Saturn, tiny blue dot (Earth), waving alien, **firmware version top-left**, and outlined **`Appuyez sur A`** prompt.
+2. **Countdown & liftoff (`0 – 2.0 s`)**: `3 / 2 / 1 / LIFT OFF!`, cheering alien, exhaust flames, smoke puffs, sky transition to deep space, and escalating rumble.
+3. **Diagonal flight to the Moon (`2.0 – 4.3 s`)**: rocket rotated 45° heading toward the Moon with rising pitch and haptics.
+4. **Moon explosion (`4.3 – 5.6 s`)**: white/gold flash, screen shake, layered fireball, dark smoke, debris, crater mark, explosion SFX, and strong haptic hit.
+5. **1980s `ASTROGO` logo (`5.6 – 8.0 s`)**: clean dark backdrop with the **`ASTROGO / powered by retro-go`** (`136×34`) 8-bit sunset-gradient logo.
+6. **Logo slide-up + loading spinner (`8.0 – 10.8 s`)**: logo slides smoothly upward (`y = 42 → 12`) while **`Démarrage`**, the 12-dot cyan spinner underneath, and the **firmware version at the bottom** fade in before opening the launcher.
 
-- **Passer l'animation** : appuie sur `B` ou `START` à tout moment.
-- **Régler ou rejouer l'animation** : `MENU` / `OPTION` → **Launcher options** → **Boot animation** (`Off`, `Cold boot`, `Always`). Appuie sur **`A`** sur cette ligne pour rejouer immédiatement (avec le fondu de luminosité).
+- **Skip animation**: press `B` or `START` at any time.
+- **Configure or replay**: `MENU` / `OPTION` → **Launcher options** → **Boot animation** (`Off`, `Cold boot`, `Always`). Press **`A`** on that row to replay immediately.
 
 ---
 
-## Méthode 1 — Modifier directement les matrices de pixels Python
+## Method 1 — Edit Python Pixel Matrices
 
-Tous les sprites et grilles d'animation sont définis comme des **matrices de caractères** dans [`tools/boot_sprites.py`](../../../../../../tools/boot_sprites.py) :
+All sprites and animation frames are defined as character grids in [`tools/boot_sprites.py`](../../../../../../tools/boot_sprites.py):
 
-1. Édite n'importe quel pixel ou frame dans `tools/boot_sprites.py` (chaque lettre correspond à une couleur de `PALETTE`, `.` = transparent).
-2. Remplace éventuellement le son `assets/boot_anim/audio/boot.wav` (WAV PCM 16-bit).
-3. Régénère les PNG, l'aperçu `assets/boot_anim/preview_spritesheet.png` et `launcher/main/boot_anim_assets.h` :
-   ```powershell
-   py tools/build_boot_assets.py              # Régénère sprites + son chiptune
-   py tools/build_boot_assets.py --keep-audio # Garde ton boot.wav personnalisé
+1. Edit any pixel or frame in `tools/boot_sprites.py` (`.` = transparent; letters map to `PALETTE`).
+2. Optionally replace `assets/boot_anim/audio/boot.wav` (16-bit PCM WAV).
+3. Regenerate PNGs, preview sheets, and `launcher/main/boot_anim_assets.h`:
+   ```bash
+   python3 tools/build_boot_assets.py              # Rebuild sprites + chiptune audio
+   python3 tools/build_boot_assets.py --keep-audio # Keep custom boot.wav
    ```
 
 ---
 
-## Méthode 2 — Modifier les grilles PNG sur la carte SD (sans recompiler)
+## Method 2 — Override via SD Card (No Rebuild Required)
 
-Crée le dossier **`/sd/retro-go/boot/`** sur la carte SD et déposes-y uniquement les fichiers à remplacer :
+Create **`/sd/retro-go/boot/`** on your microSD card and drop in only the files you want to override:
 
-| Fichier | Format de grille | Rôle |
-|---|---|---|
-| `rocket_grid.png` | `50×33` (`2 × 25×33`) | Fusée (droite symétrique, vol diagonal 45°) |
-| `flame_grid.png` | `44×15` (`4 × 11×15`) | Flammes d'échappement (4 frames) |
-| `martian_grid.png` | `72×24` (`4 × 18×24`) | Petit martien vert (repos, salut, joie au décollage) |
-| `launchpad.png` | `76×30` (`1 frame`) | Pas de tir (tour treillis, bras ombilical, dalle hachurée) |
-| `moon.png` | `36×36` (`1 frame`) | Lune en arrière-plan |
-| `saturn.png` | `30×16` (`1 frame`) | Planète Saturne à anneaux |
-| `logo.png` | `136×34` (`1 frame`) | Logo 8-bits années 80 (`ASTROGO / powered by retro-go`) |
-| **`boot.wav`** | **WAV PCM 16-bit** | Son synchronisé lancé dès l'appui sur **`A`** (`8,8 s`) |
+| File | Grid Size | Role |
+| :--- | :--- | :--- |
+| `rocket_grid.png` | `50×33` (`2 × 25×33`) | Rocket (upright, 45° diagonal) |
+| `flame_grid.png` | `44×15` (`4 × 11×15`) | Exhaust flames (4 frames) |
+| `martian_grid.png` | `72×24` (`4 × 18×24`) | Green Martian alien (idle, wave, cheer) |
+| `launchpad.png` | `76×30` (`1 frame`) | Mars launchpad tower & base |
+| `moon.png` | `36×36` (`1 frame`) | Moon target |
+| `saturn.png` | `30×16` (`1 frame`) | Ringed Saturn |
+| `logo.png` | `136×34` (`1 frame`) | 1980s 8-bit `ASTROGO / powered by retro-go` logo |
+| **`boot.wav`** | **16-bit PCM WAV** | Audio triggered on **`A`** (`8.8 s`) |
 
-- **Transparence** : canal alpha PNG (`alpha < 128`) **ou** fond magenta pur (`#FF00FF`).
-- Pour intégrer tes PNG édités (`assets/boot_anim/sprites/*.png`) dans le firmware :
-  ```powershell
-  py tools/build_boot_assets.py --from-sprites --keep-audio
+- **Transparency**: PNG alpha (`alpha < 128`) **or** solid magenta (`#FF00FF`).
+- To bake edited PNGs from `assets/boot_anim/sprites/*.png` into the firmware:
+  ```bash
+  python3 tools/build_boot_assets.py --from-sprites --keep-audio
   ```
 
 ---
 
-## Recompiler & flasher
+## Rebuild & Flash
 
-```powershell
-. "C:\Espressif\tools\Microsoft.v5.3.PowerShell_profile.ps1" | Out-Null
-python rg_tool.py --target=astro-go build-img
+```bash
+python3 rg_tool.py --target=astro-go build-img
 ```

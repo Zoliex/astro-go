@@ -16,5 +16,5 @@ if command -v python >/dev/null 2>&1; then
     exec python "$SCRIPT_DIR/astro_studio.py" "$@"
 fi
 
-echo "Erreur : Python 3 est introuvable. Installez Python 3.10+ puis 'pip install -r requirements-studio.txt'." >&2
+echo "Error: Python 3 not found. Install Python 3.10+ then run 'pip install -r requirements-studio.txt'." >&2
 exit 1
