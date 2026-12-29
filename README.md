@@ -29,7 +29,7 @@
 
 ## Quick Installation
 
-### Option 1 — Astro-Go Flasher (Recommended — Windows, Linux & macOS GUI)
+### Option 1 — astro-go flasher (Recommended — Windows, Linux & macOS GUI)
 
 [**astro-go flasher**](docs/ASTRO_FLASHER_GUIDE.md) (`astro_studio.py`) is a cross-platform PySide6 GUI that walks you through 3 simple steps: select & inspect the board, choose firmware partitions, and flash (or perform a full virgin install with your unit serial number).
 
@@ -38,7 +38,7 @@ pip install -r requirements-studio.txt
 ```
 
 - **Windows**: double-click [`launch_astro_studio.bat`](launch_astro_studio.bat)
-- **Linux / macOS**: `./launch_astro_studio.sh` (or `python3 astro_studio.py`)
+- **Linux / macOS**: [`./launch_astro_studio.sh`](launch_astro_studio.sh) (or `python3 astro_studio.py`)
 
 > On **Linux**, grant serial port access if needed: `sudo usermod -aG dialout "$USER"` (Debian/Ubuntu) or `sudo usermod -aG uucp "$USER"` (Arch/Fedora), then log out and back in.
 > On **macOS**, select **`/dev/cu.usbmodem*`** (the flasher hides matching `/dev/tty.*` entries automatically).
@@ -81,17 +81,13 @@ python rg_tool.py --target astro-go --port COM8 install --serial RGC001
 
 ## Preview
 
-| Cosmic Home Wheel | Game List, Search & Box Art |
+| Home Wheel | Game List & Search |
 | :---: | :---: |
 | ![Astro-Go Home Wheel](assets/screenshots/home_wheel.png) | ![Astro-Go Game List](assets/screenshots/game_list.png) |
 
-| In-Game (Sega Mega Drive) | Boot Animation — Liftoff |
+| In-Game — Sonic | Boot Animation |
 | :---: | :---: |
 | ![Astro-Go In-Game](assets/screenshots/ingame_sonic.png) | ![Astro-Go Boot Liftoff](assets/screenshots/boot_liftoff.png) |
-
-<p align="center">
-  <img src="assets/ui/preview_flasher.png" alt="astro-go flasher cross-platform GUI" width="720" />
-</p>
 
 ---
 
@@ -193,7 +189,7 @@ Both the **launcher** and **emulators** support fast native PNG screenshot captu
 
 ### 2. Regenerating Asset & Boot Previews on PC
 ```bash
-# Regenerate boot animation sprite sheet & 2×2 scenes preview
+# Regenerate boot animation sprite sheet, 2×2 scenes & Liftoff preview
 python3 tools/build_boot_assets.py --from-sprites --keep-audio
 
 # Regenerate console logos, Astro 8-bit font, UI icons & hourglass previews
