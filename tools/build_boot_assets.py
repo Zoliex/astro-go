@@ -31,6 +31,7 @@ AUDIO_WAV = AUDIO_DIR / "boot.wav"
 OUT_HEADER = ROOT / "launcher" / "main" / "boot_anim_assets.h"
 PREVIEW_PNG = ASSET_DIR / "preview_spritesheet.png"
 PREVIEW_SCENES_PNG = ASSET_DIR / "preview_scenes.png"
+SCREENSHOT_LIFTOFF_PNG = ROOT / "assets" / "screenshots" / "boot_liftoff.png"
 
 # (name, frame_w, frame_h, num_frames)
 GRID_SPECS: List[Tuple[str, int, int, int]] = [
@@ -571,6 +572,9 @@ def render_scene_preview(grids: Dict[str, Image.Image], out_path: Path) -> None:
             "n": [".....", ".....", "####.", "#...#", "#...#", "#...#", "#...#"],
             "h": ["#....", "#....", "####.", "#...#", "#...#", "#...#", "#...#"],
             "l": [".##..", "..#..", "..#..", "..#..", "..#..", "..#..", ".###."],
+            "L": ["#....", "#....", "#....", "#....", "#....", "#....", "#####"],
+            "f": ["..##.", ".#..#", ".#...", "###..", ".#...", ".#...", ".#..."],
+            "o": [".....", ".....", ".###.", "#...#", "#...#", "#...#", ".###."],
         }
         pts = set()
         for ci, ch in enumerate(txt):
@@ -697,6 +701,67 @@ def render_scene_preview(grids: Dict[str, Image.Image], out_path: Path) -> None:
     for sc, x, y in [(s1, 12, 12), (s2, 344, 12), (s3, 12, 268), (s4, 344, 268)]:
         sheet.alpha_composite(sc.resize((320, 240), Image.Resampling.NEAREST), (x, y))
     sheet.save(out_path)
+
+    # Dedicated 320x240 screenshot: Mars launchpad rocket liftoff with "Liftoff"
+    s_liftoff = make_sky(mars=True)
+    dl = ImageDraw.Draw(s_liftoff)
+    s_liftoff.alpha_composite(crop("saturn", 0), (12, 18))
+    dl.point((138, 28), fill=(96, 184, 255, 255))
+    for x in range(160):
+        if x < 18:
+            mh = 68 + (x % 3 == 0)
+        elif x < 28:
+            mh = 68 + (x - 18) * 1
+        elif x < 44:
+            mh = 78 - (x % 5 == 0)
+        elif x < 114:
+            mh = 83
+        elif x < 126:
+            mh = 80 - (x - 114) // 2
+        elif x < 142:
+            mh = 72 + (x % 4 == 0)
+        else:
+            mh = 66 + (x - 142) // 3
+        dl.line([(x, mh), (x, 86)], fill=(94, 36, 40, 255))
+        dl.point((x, mh), fill=(160, 66, 50, 255))
+    pxl = s_liftoff.load()
+    for x in range(160):
+        hill = 0
+        if x < 36:
+            hill = -int(((36 - x) / 36.0) ** 2 * 5)
+        elif x > 128:
+            hill = -int(((x - 128) / 32.0) ** 2 * 4)
+        gy = 85 + hill
+        for y in range(gy, 120):
+            dy = y - gy
+            if dy == 0:
+                c = (220, 108, 60, 255)
+            elif dy < 4:
+                c = (184, 68, 36, 255)
+            elif dy == 4:
+                c = (138, 46, 30, 255) if ((x + y) & 1) else (184, 68, 36, 255)
+            elif dy < 10:
+                c = (138, 46, 30, 255)
+            elif dy == 10:
+                c = (76, 24, 22, 255) if ((x + y) & 1) else (138, 46, 30, 255)
+            else:
+                c = (76, 24, 22, 255)
+            pxl[x, y] = c
+    for cx, cy, rx, ry in [(22, 95, 11, 3), (138, 94, 12, 3), (12, 112, 8, 2), (146, 111, 9, 2)]:
+        dl.ellipse([cx - rx, cy - ry, cx + rx, cy + ry], fill=(168, 60, 34, 255))
+        dl.ellipse([cx - rx, cy - ry, cx + rx, cy], fill=(80, 26, 20, 255))
+    s_liftoff.alpha_composite(crop("launchpad", 0), (42, 57))
+    dl.rectangle([50, 56, 51, 57], fill=(252, 180, 48, 255))
+    dl.rectangle([108, 62, 109, 63], fill=(252, 180, 48, 255))
+    for px_c, py_c, pr in [(70, 86, 4), (88, 86, 4), (79, 85, 6), (64, 88, 3), (94, 88, 3)]:
+        draw_puff(dl, px_c, py_c, pr)
+    s_liftoff.alpha_composite(crop("flame_grid", 0), (74, 68))
+    s_liftoff.alpha_composite(crop("rocket_grid", 0), (67, 36))
+    s_liftoff.alpha_composite(crop("martian_grid", 1), (120, 62))
+    draw_outlined_text_pos(s_liftoff, 4, 4, ver_label, (164, 184, 214), False)
+    draw_outlined_text(s_liftoff, 101, "Liftoff", (255, 224, 96))
+    SCREENSHOT_LIFTOFF_PNG.parent.mkdir(parents=True, exist_ok=True)
+    s_liftoff.resize((320, 240), Image.Resampling.NEAREST).save(SCREENSHOT_LIFTOFF_PNG)
 
 
 def main() -> None:

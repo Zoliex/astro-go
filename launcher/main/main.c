@@ -370,10 +370,7 @@ static void retro_loop(void)
 
         if (joystick & (RG_KEY_MENU|RG_KEY_OPTION))
         {
-            if (joystick == RG_KEY_MENU)
-                rg_gui_about_menu();
-            else
-                rg_gui_options_menu();
+            rg_gui_options_menu();
 
             gui_update_theme();
             gui_save_config();

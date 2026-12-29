@@ -1,3 +1,16 @@
+# Astro-Go 1.1.0 (2026-12-30)
+
+- **Fast `L + R` Options & Screenshot Menu**:
+  - Pressing `L + R` (or `START + SELECT`) in the launcher now opens **Options** directly (`Brightness`, `Volume`, `Haptic`, `Bluetooth`, `USB Drive Mode (SD)`, `Display & Interface`, `System & Advanced`, and a separated **`Take screenshot`** action at the very bottom).
+  - Added the same separated **`Take screenshot`** entry at the bottom of the in-game pause menu and in-game **Options** (`L + R → Up → A` for instant capture).
+  - Shared `take_screenshot_action()` helper saving incrementing `320×240` PNG files to `/sd/screenshots/shot_0001.png` across all 5 apps (`launcher`, `retro-core`, `prboom-go`, `gwenesis`, `fmsx`).
+  - Changed launcher trigger check to `joystick & RG_KEY_MENU` for reliable combo detection.
+- **Localization**: added EN/FR/DE translations for `Take screenshot`, `Screenshot`, `Screenshot saved`, and `Failed to save screenshot`.
+- **Console Previews & Documentation**:
+  - Added real `320×240` hardware captures (`home_wheel.png`, `game_list.png`, `ingame_sonic.png`) and a dedicated Mars rocket **`Liftoff`** boot preview (`boot_liftoff.png`) in `assets/screenshots/`.
+  - Updated `README.md` preview gallery, `docs/RELEASE_NOTES_v1.1.0.md`, and version references across docs.
+
+
 # Astro-Go 1.0.0 (2026-12-30)
 
 First stable **Astro-Go** release for **Retro Console Hardware V2.1.0 (`ESP32-S3-WROOM-1-N16R8`)**, forked from Retro-Go 1.46 and ported to **ESP-IDF v5.3**.

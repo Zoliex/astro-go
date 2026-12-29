@@ -2673,6 +2673,36 @@ static rg_gui_event_t haptic_update_cb(rg_gui_option_t *option, rg_gui_event_t e
 }
 #endif
 
+static void take_screenshot_action(void)
+{
+    const char *shot_dir = RG_STORAGE_ROOT "/screenshots";
+    char shot_path[64];
+    strcpy(shot_path, RG_STORAGE_ROOT "/screenshot.png");
+    if (rg_storage_mkdir(shot_dir))
+    {
+        for (int n = 1; n <= 9999; ++n)
+        {
+            snprintf(shot_path, sizeof(shot_path), "%s/shot_%04d.png", shot_dir, n);
+            if (!rg_storage_exists(shot_path))
+                break;
+        }
+    }
+    if (rg_emu_screenshot(shot_path, 0, 0))
+        rg_gui_alert(_("Screenshot saved"), shot_path);
+    else
+        rg_gui_alert(_("Error"), _("Failed to save screenshot"));
+}
+
+static rg_gui_event_t screenshot_cb(rg_gui_option_t *option, rg_gui_event_t event)
+{
+    if (event == RG_DIALOG_ENTER)
+    {
+        take_screenshot_action();
+        return RG_DIALOG_CANCEL;
+    }
+    return RG_DIALOG_VOID;
+}
+
 static rg_gui_event_t about_entry_cb(rg_gui_option_t *option, rg_gui_event_t event)
 {
     if (event == RG_DIALOG_ENTER)
@@ -2750,6 +2780,8 @@ void rg_gui_options_menu(void)
             idx = get_dialog_items_count(options);
         }
         options[idx++] = (rg_gui_option_t){0, _("System & Advanced"), NULL, RG_DIALOG_FLAG_NORMAL, &system_advanced_cb};
+        options[idx++] = (rg_gui_option_t)RG_DIALOG_SEPARATOR;
+        options[idx++] = (rg_gui_option_t){0, _("Take screenshot"),   NULL, RG_DIALOG_FLAG_NORMAL, &screenshot_cb};
         options[idx] = (rg_gui_option_t)RG_DIALOG_END;
     }
     else
@@ -2765,6 +2797,8 @@ void rg_gui_options_menu(void)
             #endif
             {0, _("Emulator options"),  NULL, RG_DIALOG_FLAG_NORMAL, &app_options_cb},
             {0, _("System & Advanced"), NULL, RG_DIALOG_FLAG_NORMAL, &system_advanced_cb},
+            RG_DIALOG_SEPARATOR,
+            {0, _("Take screenshot"),   NULL, RG_DIALOG_FLAG_NORMAL, &screenshot_cb},
             RG_DIALOG_END,
         };
         memcpy(options + get_dialog_items_count(options), game_options, sizeof(game_options));
@@ -2917,25 +2951,8 @@ void rg_gui_debug_menu(void)
         rg_system_restart();
         break;
     case 0x003:
-    {
-        const char *shot_dir = RG_STORAGE_ROOT "/screenshots";
-        char shot_path[64];
-        strcpy(shot_path, RG_STORAGE_ROOT "/screenshot.png");
-        if (rg_storage_mkdir(shot_dir))
-        {
-            for (int n = 1; n <= 9999; ++n)
-            {
-                snprintf(shot_path, sizeof(shot_path), "%s/shot_%04d.png", shot_dir, n);
-                if (!rg_storage_exists(shot_path))
-                    break;
-            }
-        }
-        if (rg_emu_screenshot(shot_path, 0, 0))
-            rg_gui_alert(_("Screenshot saved"), shot_path);
-        else
-            rg_gui_alert(_("Error"), "Failed to save screenshot");
+        take_screenshot_action();
         break;
-    }
     case 0x004:
         rg_system_save_trace(RG_STORAGE_ROOT "/trace.txt", 0);
         break;
@@ -3018,6 +3035,8 @@ void rg_gui_game_menu(void)
         {5500, _("Options"),         NULL, RG_DIALOG_FLAG_NORMAL, NULL},
         {6000, _("About"),           NULL, RG_DIALOG_FLAG_NORMAL, NULL},
         {7000, _("Quit"),            NULL, RG_DIALOG_FLAG_NORMAL, NULL},
+        RG_DIALOG_SEPARATOR,
+        {4500, _("Take screenshot"), NULL, RG_DIALOG_FLAG_NORMAL, NULL},
         RG_DIALOG_END
     };
     int slot, sel;
@@ -3041,6 +3060,7 @@ void rg_gui_game_menu(void)
         case 1000: if ((slot = rg_gui_savestate_menu(_("Save"), rom_path)) >= 0) rg_emu_save_state(slot); break;
         case 2000: if ((slot = rg_gui_savestate_menu(_("Save"), rom_path)) >= 0 && rg_emu_save_state(slot)) rg_system_exit(); break;
         case 3001: if ((slot = rg_gui_savestate_menu(_("Load"), rom_path)) >= 0) rg_emu_load_state(slot); break;
+        case 4500: take_screenshot_action(); break;
         case 3002: rg_emu_reset(false); break;
         case 3003: rg_emu_reset(true); break;
     #ifdef RG_ENABLE_NETPLAY

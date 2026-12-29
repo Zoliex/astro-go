@@ -1268,4 +1268,24 @@ static const char *translations[][RG_LANG_MAX] =
         [RG_LANG_FR] = "DRV2605L non détecté",
         [RG_LANG_DE] = "DRV2605L nicht gefunden",
     },
+    {
+        [RG_LANG_EN] = "Take screenshot",
+        [RG_LANG_FR] = "Faire une capture d'écran",
+        [RG_LANG_DE] = "Screenshot erstellen",
+    },
+    {
+        [RG_LANG_EN] = "Screenshot",
+        [RG_LANG_FR] = "Capture d'écran",
+        [RG_LANG_DE] = "Screenshot",
+    },
+    {
+        [RG_LANG_EN] = "Screenshot saved",
+        [RG_LANG_FR] = "Capture enregistrée",
+        [RG_LANG_DE] = "Screenshot gespeichert",
+    },
+    {
+        [RG_LANG_EN] = "Failed to save screenshot",
+        [RG_LANG_FR] = "Échec de la capture",
+        [RG_LANG_DE] = "Screenshot fehlgeschlagen",
+    },
 };

@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Zoliex/astro-go/releases/tag/v1.0.0"><img src="https://img.shields.io/badge/release-v1.0.0-f47024?style=for-the-badge" alt="Release v1.0.0" /></a>
+  <a href="https://github.com/Zoliex/astro-go/releases/tag/v1.1.0"><img src="https://img.shields.io/badge/release-v1.1.0-f47024?style=for-the-badge" alt="Release v1.1.0" /></a>
   <img src="https://img.shields.io/badge/MCU-ESP32--S3--N16R8-48c4f8?style=for-the-badge" alt="ESP32-S3-N16R8" />
   <img src="https://img.shields.io/badge/ESP--IDF-v5.3-e7352c?style=for-the-badge" alt="ESP-IDF v5.3" />
   <img src="https://img.shields.io/badge/OS-Windows%20%7C%20Linux%20%7C%20macOS-2ea043?style=for-the-badge" alt="Windows Linux macOS" />
@@ -45,14 +45,14 @@ pip install -r requirements-studio.txt
 
 ### Option 2 — Flash the Prebuilt Image (`esptool` or Browser)
 
-1. Download **`astro-go_1.0.0_astro-go.img`** and `SHA256SUMS.txt` from the [Releases page](https://github.com/Zoliex/astro-go/releases).
+1. Download **`astro-go_1.1.0_astro-go.img`** and `SHA256SUMS.txt` from the [Releases page](https://github.com/Zoliex/astro-go/releases).
 2. Connect your **Astro-Go** console over USB-C.
 3. Flash the complete image at offset **`0x0`**:
    - **Command line (`esptool`)** — Windows, Linux, and macOS:
      ```bash
-     esptool.py --chip esp32s3 write_flash --flash_size detect 0x0 astro-go_1.0.0_astro-go.img
+     esptool.py --chip esp32s3 write_flash --flash_size detect 0x0 astro-go_1.1.0_astro-go.img
      ```
-   - **Web browser (no install)**: open [esptool-js](https://espressif.github.io/esptool-js/) in Chrome/Edge, connect the serial port, select `astro-go_1.0.0_astro-go.img` at offset **`0x0`**, and click **Program**.
+   - **Web browser (no install)**: open [esptool-js](https://espressif.github.io/esptool-js/) in Chrome/Edge, connect the serial port, select `astro-go_1.1.0_astro-go.img` at offset **`0x0`**, and click **Program**.
 4. *(Optional)* Program your unit PCB serial number into NVS without reflashing apps:
    ```bash
    python3 rg_tool.py --target astro-go --port /dev/ttyACM0 --serial RGC001 set-serial
@@ -81,13 +81,13 @@ python rg_tool.py --target astro-go --port COM8 install --serial RGC001
 
 ## Preview
 
-<p align="center">
-  <img src="assets/boot_anim/preview_scenes.png" alt="Astro-Go 8-bit boot animation scenes" width="640" />
-</p>
+| Cosmic Home Wheel | Game List, Search & Box Art |
+| :---: | :---: |
+| ![Astro-Go Home Wheel](assets/screenshots/home_wheel.png) | ![Astro-Go Game List](assets/screenshots/game_list.png) |
 
-<p align="center">
-  <img src="assets/ui/preview_console_logos.png" alt="Astro-Go console logos and home wheel" width="640" />
-</p>
+| In-Game (Sega Mega Drive) | Boot Animation — Liftoff |
+| :---: | :---: |
+| ![Astro-Go In-Game](assets/screenshots/ingame_sonic.png) | ![Astro-Go Boot Liftoff](assets/screenshots/boot_liftoff.png) |
 
 <p align="center">
   <img src="assets/ui/preview_flasher.png" alt="astro-go flasher cross-platform GUI" width="720" />
@@ -118,7 +118,7 @@ python rg_tool.py --target astro-go --port COM8 install --serial RGC001
 - **Dual-MCU Battery Management (`STM32F103` + `MAX17048`)**: CRC-8/SMBus-validated I2C frames, optional `%` readout vertically centered with the battery icon, **instant USB-driven charging bolt**, **in-game battery OSD** (plug-in toast, low `<= 10%` / critical `<= 5%` blink + haptic alerts), and safe shutdown on `FLAG_SHUTDOWN_PENDING` — see [STM32_I2C_PROTOCOL.md](components/retro-go/targets/astro-go/docs/STM32_I2C_PROTOCOL.md).
 - **Synchronized SD Config**: all settings (except `boot`) sync bidirectionally to `/sd/retro-go/config/settings.json`.
 - **Tamper-Proof Composite Serial Number**: `<NVS_ID>-<EFUSE_MAC_HEX>` (e.g. `RGC001-7CE8B1B970C8`), combining a unit PCB ID stored in NVS with the factory-fused silicon MAC.
-- **Real PNG Screenshots**: launcher and emulator screenshot support (`MENU -> Debug -> Save screenshot`) saving incrementing files to `/sd/screenshots/shot_0001.png`.
+- **Real PNG Screenshots**: fast screenshot capture in both the launcher and emulators (`L + R` or `START + SELECT` → `Take screenshot` at the bottom, also in `Debug menu → Save screenshot`) saving incrementing files to `/sd/screenshots/shot_0001.png`.
 - **ESP32-S3 Stability**: preventive `adc_ll_rtc_reset()` before the first ADC conversion eliminates RTC SAR ADC watchdog loops after mid-conversion USB/SW resets.
 
 ---
@@ -185,10 +185,10 @@ Format your microSD card as **FAT32** using this directory layout:
 ## Capturing Screenshots
 
 ### 1. Real Screenshots Directly on the Console (`320×240` PNG)
-Both the **launcher** and **emulators** support native PNG screenshot capture to the SD card:
-1. Open the menu (**`MENU`** / **`SELECT`**).
-2. Navigate to **Debug → Save screenshot**.
-3. The console saves an incrementing PNG file to **`/sd/screenshots/shot_0001.png`** (`shot_0002.png`, etc.) and displays a confirmation alert with the exact path.
+Both the **launcher** and **emulators** support fast native PNG screenshot capture to the SD card:
+1. Press **`L + R`** (or **`START + SELECT`**) to open the menu (**Options** in the launcher, game menu in emulators).
+2. Select **`Take screenshot`** at the very bottom and press **`A`** (tip: press **`Up`** to wrap straight to it, then **`A`**; it is also available in **Options → Take screenshot** in-game and **Debug menu → Save screenshot**).
+3. The console saves an incrementing PNG file to **`/sd/screenshots/shot_0001.png`** (`shot_0002.png`, etc.), displays a confirmation alert with the exact path, and returns directly to the launcher or game.
 4. Plug the console in over USB-C to open **USB Drive Mode** (or pull via **BLE Companion**) and copy the PNG files from `/sd/screenshots/`.
 
 ### 2. Regenerating Asset & Boot Previews on PC
@@ -216,7 +216,7 @@ python3 tools/build_hourglass.py
 | [**BOOT_ANIMATION.md**](components/retro-go/targets/astro-go/docs/BOOT_ANIMATION.md) | Customizing 8-bit boot sprites and chiptune audio |
 | [**BUILDING.md**](BUILDING.md) | Cross-platform CLI build guide (`rg_tool.py` & ESP-IDF v5.3) |
 | [**CHANGELOG.md**](CHANGELOG.md) | Complete changelog |
-| [**docs/RELEASE_NOTES_v1.0.0.md**](docs/RELEASE_NOTES_v1.0.0.md) | Release notes for `v1.0.0` |
+| [**docs/RELEASE_NOTES_v1.1.0.md**](docs/RELEASE_NOTES_v1.1.0.md) | Release notes for `v1.1.0` |
 
 ---
 
