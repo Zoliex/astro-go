@@ -9,7 +9,22 @@
 #include <time.h>
 
 #include "bitmaps/image_hourglass.h"
+#include "bitmaps/ui_buttons.h"
 #include "fonts/fonts.h"
+
+// Exact RGB565-LE helper for the built-in 1980s Astro-Go Cosmic / Mars theme
+#define ASTRO_RGB565(r, g, b) ((rg_color_t)((((r) & 0xF8) << 8) | (((g) & 0xFC) << 3) | ((b) >> 3)))
+#define ASTRO_C_SPACE_BG      ASTRO_RGB565(8, 12, 28)    // #080C1C deep space navy
+#define ASTRO_C_PANEL_BG      ASTRO_RGB565(16, 22, 48)   // #101630 midnight cosmic panel
+#define ASTRO_C_HEADER_BG     ASTRO_RGB565(22, 34, 74)   // #16224A dialog header strip
+#define ASTRO_C_SEL_BG        ASTRO_RGB565(32, 56, 112)  // #203870 sleek selected row pill
+#define ASTRO_C_SHADOW        ASTRO_RGB565(4, 6, 16)     // #040610 deep drop shadow
+#define ASTRO_C_GOLD          ASTRO_RGB565(252, 224, 76) // #FCE04C 80s arcade gold
+#define ASTRO_C_MARS          ASTRO_RGB565(232, 100, 40) // #E86428 Mars sunset orange
+#define ASTRO_C_CYAN          ASTRO_RGB565(72, 196, 248) // #48C4F8 cosmic cyan
+#define ASTRO_C_WHITE         ASTRO_RGB565(248, 244, 236)// #F8F4EC crisp starlight white
+#define ASTRO_C_SILVER        ASTRO_RGB565(148, 168, 204)// #94A8CC starlight silver
+#define ASTRO_C_DIM           ASTRO_RGB565(72, 88, 120)  // #485878 cosmic slate
 
 static struct
 {
@@ -34,11 +49,20 @@ static struct
     int font_index;
     int font_height;
     bool show_clock;
+    bool show_battery_pct;
     bool initialized;
 } gui;
 
+static rg_gui_dialog_tick_cb_t s_dialog_tick_cb = NULL;
+
+void rg_gui_set_dialog_tick_cb(rg_gui_dialog_tick_cb_t cb)
+{
+    s_dialog_tick_cb = cb;
+}
+
 #define SETTING_FONTTYPE    "FontType"
 #define SETTING_CLOCK       "Clock"
+#define SETTING_BATTERY_PCT "BatteryPct"
 #define SETTING_THEME       "Theme"
 #define SETTING_WIFI_ENABLE "Enable"
 #define SETTING_WIFI_SLOT   "Slot"
@@ -114,12 +138,24 @@ void rg_gui_init(void)
 {
     gui_update_geometry();
     gui.show_clock = rg_settings_get_boolean(NS_GLOBAL, SETTING_CLOCK, false);
+    gui.show_battery_pct = rg_settings_get_boolean(NS_GLOBAL, SETTING_BATTERY_PCT, false);
     if (!rg_gui_set_language_id(rg_settings_get_number(NS_GLOBAL, SETTING_LANGUAGE, RG_LANG_DEFAULT)))
         rg_gui_set_language_id(0);
     if (!rg_gui_set_font(rg_settings_get_number(NS_GLOBAL, SETTING_FONTTYPE, RG_FONT_DEFAULT)))
         rg_gui_set_font(0);
     rg_gui_set_theme(rg_settings_get_string(NS_GLOBAL, SETTING_THEME, NULL));
     gui.initialized = true;
+}
+
+bool rg_gui_get_show_battery_pct(void)
+{
+    return gui.show_battery_pct;
+}
+
+void rg_gui_set_show_battery_pct(bool show)
+{
+    gui.show_battery_pct = show;
+    rg_settings_set_boolean(NS_GLOBAL, SETTING_BATTERY_PCT, show);
 }
 
 void rg_gui_update_geometry(void)
@@ -182,14 +218,14 @@ bool rg_gui_set_theme(const char *theme_name)
         RG_LOGI("Using built-in theme!\n");
     }
 
-    gui.style.box_background = rg_gui_get_theme_color("dialog", "background", C_NAVY);
-    gui.style.box_header = rg_gui_get_theme_color("dialog", "header", C_WHITE);
-    gui.style.box_border = rg_gui_get_theme_color("dialog", "border", C_DIM_GRAY);
-    gui.style.item_standard = rg_gui_get_theme_color("dialog", "item_standard", C_WHITE);
-    gui.style.item_disabled = rg_gui_get_theme_color("dialog", "item_disabled", C_GRAY);
-    gui.style.item_message = rg_gui_get_theme_color("dialog", "item_message", C_SILVER);
-    gui.style.scrollbar = rg_gui_get_theme_color("dialog", "scrollbar", C_WHITE);
-    gui.style.shadow = rg_gui_get_theme_color("dialog", "shadow", C_NONE);
+    gui.style.box_background = rg_gui_get_theme_color("dialog", "background", ASTRO_C_PANEL_BG);
+    gui.style.box_header = rg_gui_get_theme_color("dialog", "header", ASTRO_C_WHITE);
+    gui.style.box_border = rg_gui_get_theme_color("dialog", "border", ASTRO_RGB565(76, 126, 204));
+    gui.style.item_standard = rg_gui_get_theme_color("dialog", "item_standard", ASTRO_C_WHITE);
+    gui.style.item_disabled = rg_gui_get_theme_color("dialog", "item_disabled", ASTRO_C_DIM);
+    gui.style.item_message = rg_gui_get_theme_color("dialog", "item_message", ASTRO_C_SILVER);
+    gui.style.scrollbar = rg_gui_get_theme_color("dialog", "scrollbar", ASTRO_C_GOLD);
+    gui.style.shadow = rg_gui_get_theme_color("dialog", "shadow", ASTRO_C_SPACE_BG);
 
     return true;
 }
@@ -558,28 +594,113 @@ void rg_gui_draw_icons(void)
     rg_network_t network = rg_network_get_info();
     rg_rect_t txt = TEXT_RECT("00:00", 0);
     int bar_height = txt.height;
-    int icon_height = RG_MAX(8, bar_height - 4);
-    int icon_top = RG_MAX(0, (bar_height - icon_height - 1) / 2);
+    int icon_height = RG_MAX(9, (bar_height - 3) | 1);
+    int icon_top = RG_MAX(1, (bar_height - icon_height + 1) / 2);
     int right = gui.margins.right;
 
     if (battery.present)
     {
-        right += 22;
+        const int bw = 20;
+        const int bh = icon_height;
+        const int body_w = 18;
+        const int inner_w = 16;
+        int width_fill = (int)(inner_w * battery.level / 100.f + 0.5f);
+        if (battery.level > 0.f && width_fill < 1) width_fill = 1;
+        if (width_fill > inner_w) width_fill = inner_w;
 
-        int width = 16;
-        int height = icon_height;
-        int width_fill = width / 100.f * battery.level;
+        right += 22;
         int x_pos = -right;
         int y_pos = icon_top;
 
-        rg_color_t color_fill = (battery.level > 20 ? (battery.level > 40 ? C_FOREST_GREEN : C_ORANGE) : C_RED);
-        rg_color_t color_border = C_SILVER;
+        bool is_low = !battery.charging && (battery.low_alert || battery.critical_alert || battery.level <= 10.f);
+        rg_color_t color_border = battery.charging
+                                    ? ASTRO_C_CYAN
+                                    : (is_low ? C_RED : C_SILVER);
+        rg_color_t color_fill = battery.charging
+                                  ? ASTRO_RGB565(36, 214, 122)
+                                  : ((is_low || battery.level <= 20.f)
+                                         ? C_RED
+                                         : (battery.level > 40.f ? C_FOREST_GREEN : C_ORANGE));
         rg_color_t color_empty = C_BLACK;
 
-        rg_gui_draw_rect(x_pos, y_pos, width + 2, height, 1, color_border, C_NONE);
-        rg_gui_draw_rect(x_pos + width + 2, y_pos + 2, 2, height - 4, 1, color_border, C_NONE);
-        rg_gui_draw_rect(x_pos + 1, y_pos + 1, width_fill, height - 2, 0, 0, color_fill);
-        rg_gui_draw_rect(x_pos + 1 + width_fill, y_pos + 1, width - width_fill, height - 2, 0, 0, color_empty);
+        uint16_t *buf = get_draw_buffer(bw, bh, gui.screen_buffer ? C_TRANSPARENT : C_BLACK);
+        // Body border (0..body_w-1, 0..bh-1)
+        for (int x = 0; x < body_w; ++x)
+        {
+            buf[x] = color_border;
+            buf[(bh - 1) * bw + x] = color_border;
+        }
+        for (int y = 0; y < bh; ++y)
+        {
+            buf[y * bw] = color_border;
+            buf[y * bw + (body_w - 1)] = color_border;
+        }
+        // Solid positive terminal tab (body_w..bw-1, 2..bh-3)
+        for (int y = 2; y < bh - 2; ++y)
+        {
+            buf[y * bw + body_w] = color_border;
+            buf[y * bw + body_w + 1] = color_border;
+        }
+        // Inner fill & empty area
+        for (int y = 1; y < bh - 1; ++y)
+        {
+            uint16_t *row = buf + y * bw + 1;
+            for (int x = 0; x < inner_w; ++x)
+                row[x] = (x < width_fill) ? color_fill : color_empty;
+        }
+        // Crisp 7x7 8-bit lightning bolt overlay when charging
+        if (battery.charging)
+        {
+            static const uint8_t bolt_fg[7] = {
+                0b0001100,
+                0b0011000,
+                0b0110000,
+                0b1111110,
+                0b0001100,
+                0b0011000,
+                0b0110000,
+            };
+            int bx = 1 + (inner_w - 7) / 2;
+            int by = 1 + (bh - 2 - 7) / 2;
+            for (int ry = 0; ry < 7; ++ry)
+            {
+                int py = by + ry;
+                if (py < 1 || py >= bh - 1)
+                    continue;
+                uint8_t row = bolt_fg[ry];
+                uint8_t halo = (uint8_t)(((row << 1) | (row >> 1)) & ~row & 0x7F);
+                for (int rx = 0; rx < 7; ++rx)
+                {
+                    if ((row >> (6 - rx)) & 1)
+                        buf[py * bw + (bx + rx)] = ASTRO_C_GOLD;
+                    else if ((halo >> (6 - rx)) & 1)
+                        buf[py * bw + (bx + rx)] = C_BLACK;
+                }
+            }
+        }
+        rg_gui_copy_buffer(x_pos, y_pos, bw, bh, bw * 2, buf, gui.screen_buffer != NULL);
+
+        if (gui.show_battery_pct)
+        {
+            char pbuf[8];
+            int pct = (int)(battery.level + 0.5f);
+            if (pct < 0) pct = 0;
+            if (pct > 100) pct = 100;
+            snprintf(pbuf, sizeof(pbuf), "%d%%", pct);
+            rg_rect_t prect = TEXT_RECT(pbuf, 0);
+            right += prect.width + 3;
+            rg_color_t pcol = battery.charging
+                                ? ASTRO_C_CYAN
+                                : ((is_low || pct <= 20) ? C_RED : ASTRO_C_WHITE);
+            rg_gui_draw_text(-right, 0, 0, pbuf, pcol, gui.screen_buffer ? C_TRANSPARENT : C_BLACK, 0);
+        }
+    }
+    else if (gui.show_battery_pct)
+    {
+        const char *pbuf = "--%";
+        rg_rect_t prect = TEXT_RECT(pbuf, 0);
+        right += prect.width + 3;
+        rg_gui_draw_text(-right, 0, 0, pbuf, ASTRO_C_SILVER, gui.screen_buffer ? C_TRANSPARENT : C_BLACK, 0);
     }
 
     if (network.state > RG_NETWORK_DISCONNECTED)
@@ -603,6 +724,79 @@ void rg_gui_draw_icons(void)
         rg_gui_draw_rect(x_pos, y_pos - seg_height * 3, seg_width, seg_height * 3, 1, color_border, color_fill);
     }
 
+    if (rg_system_usb_data_connected())
+    {
+        right += 20;
+
+        static const uint16_t usb_icon_rows[8] = {
+            0b0000000001100000, // upper square
+            0b0000001111100000, // upper branch
+            0b0000011000000100, // branch + arrow top
+            0b0110111111111110, // root dot + main shaft + tip
+            0b1111111111111111, // root dot + main shaft + tip
+            0b0110000110000100, // branch + arrow bot
+            0b0000000011111000, // lower branch
+            0b0000000000011000, // lower circle
+        };
+        int w = 16;
+        int h = RG_MAX(8, icon_height);
+        int x_pos = -right;
+        int y_pos = icon_top;
+        int y_off = (h - 8) / 2;
+        uint16_t *buf = get_draw_buffer(w, h, gui.screen_buffer ? C_TRANSPARENT : C_BLACK);
+        rg_color_t fg = ASTRO_C_CYAN;
+        rg_color_t tip = ASTRO_C_GOLD;
+        for (int ry = 0; ry < 8 && (ry + y_off) < h; ++ry)
+        {
+            uint16_t bits = usb_icon_rows[ry];
+            uint16_t *dst = buf + (ry + y_off) * w;
+            for (int rx = 0; rx < w; ++rx)
+            {
+                if ((bits >> (15 - rx)) & 1)
+                    dst[rx] = (rx >= 13 || (ry == 0 && rx >= 9 && rx <= 10) || (ry == 7 && rx >= 11 && rx <= 12)) ? tip : fg;
+            }
+        }
+        rg_gui_copy_buffer(x_pos, y_pos, w, h, w * 2, buf, gui.screen_buffer != NULL);
+    }
+
+    rg_bt_state_t bt_state = rg_system_get_bt_state();
+    if (bt_state != RG_BT_OFF)
+    {
+        right += 11;
+
+        static const uint8_t bt_icon_rows[10] = {
+            0b0001000,
+            0b0001100,
+            0b1001010,
+            0b0101010,
+            0b0011100,
+            0b0011100,
+            0b0101010,
+            0b1001010,
+            0b0001100,
+            0b0001000,
+        };
+        int w = 7;
+        int h = RG_MAX(10, icon_height);
+        int x_pos = -right;
+        int y_pos = icon_top;
+        int y_off = (h - 10) / 2;
+        uint16_t *buf = get_draw_buffer(w, h, gui.screen_buffer ? C_TRANSPARENT : C_BLACK);
+        rg_color_t fg = (bt_state == RG_BT_CONNECTED) ? ASTRO_C_CYAN : ASTRO_C_SILVER;
+        rg_color_t core = (bt_state == RG_BT_CONNECTED) ? ASTRO_C_WHITE : fg;
+        for (int ry = 0; ry < 10 && (ry + y_off) < h; ++ry)
+        {
+            uint8_t bits = bt_icon_rows[ry];
+            uint16_t *dst = buf + (ry + y_off) * w;
+            for (int rx = 0; rx < w; ++rx)
+            {
+                if ((bits >> (6 - rx)) & 1)
+                    dst[rx] = (rx == 3 && ry >= 3 && ry <= 6) ? core : fg;
+            }
+        }
+        rg_gui_copy_buffer(x_pos, y_pos, w, h, w * 2, buf, gui.screen_buffer != NULL);
+    }
+
     if (gui.show_clock)
     {
         right += txt.width + 4;
@@ -620,26 +814,217 @@ void rg_gui_draw_icons(void)
 
 void rg_gui_draw_hourglass(void)
 {
-    rg_display_write_rect(
-        get_horizontal_position(RG_GUI_CENTER, image_hourglass.width),
-        get_vertical_position(RG_GUI_CENTER, image_hourglass.height),
-        image_hourglass.width,
-        image_hourglass.height,
-        image_hourglass.width * 2,
-        (uint16_t*)image_hourglass.pixel_data, 0);
+    const int draw_w = IMAGE_HOURGLASS_W * IMAGE_HOURGLASS_SCALE;
+    const int draw_h = IMAGE_HOURGLASS_H * IMAGE_HOURGLASS_SCALE;
+    const int base_x = get_horizontal_position(RG_GUI_CENTER, draw_w);
+    const int base_y = get_vertical_position(RG_GUI_CENTER, draw_h);
+    uint16_t span_buf[IMAGE_HOURGLASS_SCALE * IMAGE_HOURGLASS_W * IMAGE_HOURGLASS_SCALE];
+
+    rg_display_sync(true);
+
+    for (int sy = 0; sy < IMAGE_HOURGLASS_H; ++sy)
+    {
+        const uint8_t *row = image_hourglass_pixels + sy * IMAGE_HOURGLASS_W;
+        int sx = 0;
+        while (sx < IMAGE_HOURGLASS_W)
+        {
+            while (sx < IMAGE_HOURGLASS_W && row[sx] == 0)
+                ++sx;
+            if (sx >= IMAGE_HOURGLASS_W)
+                break;
+
+            int sx0 = sx;
+            while (sx < IMAGE_HOURGLASS_W && row[sx] != 0)
+                ++sx;
+            int sx1 = sx;
+            int row_w = (sx1 - sx0) * IMAGE_HOURGLASS_SCALE;
+
+            for (int rx = sx0; rx < sx1; ++rx)
+            {
+                uint16_t col = image_hourglass_palette_le[row[rx] - 1];
+                int ox = (rx - sx0) * IMAGE_HOURGLASS_SCALE;
+                for (int kx = 0; kx < IMAGE_HOURGLASS_SCALE; ++kx)
+                    span_buf[ox + kx] = col;
+            }
+            for (int ky = 1; ky < IMAGE_HOURGLASS_SCALE; ++ky)
+                memcpy(span_buf + ky * row_w, span_buf, (size_t)row_w * sizeof(uint16_t));
+
+            rg_display_write_rect(base_x + sx0 * IMAGE_HOURGLASS_SCALE,
+                                  base_y + sy * IMAGE_HOURGLASS_SCALE,
+                                  row_w,
+                                  IMAGE_HOURGLASS_SCALE,
+                                  row_w * 2,
+                                  span_buf,
+                                  RG_DISPLAY_WRITE_NOSYNC);
+        }
+    }
+}
+
+static void draw_btn_icon(int x, int y, const ui_btn_icon_t *icon, rg_color_t bg)
+{
+    if (!icon || !icon->pixels || !icon->palette_le)
+        return;
+    uint16_t *buf = get_draw_buffer(icon->w, icon->h, bg);
+    const size_t n = (size_t)icon->w * icon->h;
+    for (size_t i = 0; i < n; ++i)
+    {
+        uint8_t p = icon->pixels[i];
+        if (p > 0 && p <= icon->palette_len)
+            buf[i] = icon->palette_le[p - 1];
+    }
+    rg_gui_copy_buffer(x, y, icon->w, icon->h, icon->w * 2, buf, false);
+}
+
+static inline uint16_t astro_blend565(uint16_t dst, uint16_t src, uint8_t alpha)
+{
+    if (alpha >= 255) return src;
+    if (alpha == 0) return dst;
+    uint32_t inv = 255 - alpha;
+    uint32_t r = (((dst >> 11) & 0x1F) * inv + ((src >> 11) & 0x1F) * alpha) >> 8;
+    uint32_t g = (((dst >> 5) & 0x3F) * inv + ((src >> 5) & 0x3F) * alpha) >> 8;
+    uint32_t b = ((dst & 0x1F) * inv + (src & 0x1F) * alpha) >> 8;
+    return (uint16_t)((r << 11) | (g << 5) | b);
+}
+
+static void draw_astro_soft_divider(int x, int y, int width, rg_color_t edge_col, rg_color_t mid_col)
+{
+    if (width <= 2)
+        return;
+    uint16_t *line = get_draw_buffer(width, 1, edge_col);
+    int cx = width / 2;
+    int half = cx > 0 ? cx : 1;
+    for (int i = 0; i < width; ++i)
+    {
+        int dist = i > cx ? (i - cx) : (cx - i);
+        uint8_t t = (uint8_t)(255 - (dist * 255) / half);
+        line[i] = astro_blend565((uint16_t)edge_col, (uint16_t)mid_col, t);
+    }
+    rg_gui_copy_buffer(x, y, width, 1, width * 2, line, false);
+}
+
+static void draw_astro_rounded_frame(int x, int y, int w, int h, rg_color_t border_col, rg_color_t bg_col)
+{
+    if (w < 10 || h < 10)
+        return;
+    // Left & right straight edges (between rounded corners)
+    rg_gui_draw_rect(x, y + 3, 1, h - 6, 0, 0, border_col);
+    rg_gui_draw_rect(x + w - 1, y + 3, 1, h - 6, 0, 0, border_col);
+    // Top & bottom straight edges (inset 3 px for smooth rounded corners)
+    rg_gui_draw_rect(x + 3, y, w - 6, 1, 0, 0, border_col);
+    rg_gui_draw_rect(x + 3, y + h - 1, w - 6, 1, 0, 0, border_col);
+    // Fill inner top/bottom corner rows cleanly so interior is solid bg_col
+    rg_gui_draw_rect(x + 3, y + 1, w - 6, 2, 0, 0, bg_col);
+    rg_gui_draw_rect(x + 3, y + h - 3, w - 6, 2, 0, 0, bg_col);
+    // Rounded corner border pixels (3 px radius: inset 3, 1, 1)
+    rg_gui_draw_rect(x + 1, y + 1, 2, 1, 0, 0, border_col);
+    rg_gui_draw_rect(x + w - 3, y + 1, 2, 1, 0, 0, border_col);
+    rg_gui_draw_rect(x + 1, y + 2, 1, 1, 0, 0, border_col);
+    rg_gui_draw_rect(x + w - 2, y + 2, 1, 1, 0, 0, border_col);
+    rg_gui_draw_rect(x + 2, y + 2, 1, 1, 0, 0, bg_col);
+    rg_gui_draw_rect(x + w - 3, y + 2, 1, 1, 0, 0, bg_col);
+
+    rg_gui_draw_rect(x + 1, y + h - 2, 2, 1, 0, 0, border_col);
+    rg_gui_draw_rect(x + w - 3, y + h - 2, 2, 1, 0, 0, border_col);
+    rg_gui_draw_rect(x + 1, y + h - 3, 1, 1, 0, 0, border_col);
+    rg_gui_draw_rect(x + w - 2, y + h - 3, 1, 1, 0, 0, border_col);
+    rg_gui_draw_rect(x + 2, y + h - 3, 1, 1, 0, 0, bg_col);
+    rg_gui_draw_rect(x + w - 3, y + h - 3, 1, 1, 0, 0, bg_col);
+}
+
+static void draw_astro_sel_pill(int x, int y, int w, int h, rg_color_t border_col, rg_color_t fill_col, rg_color_t outer_bg)
+{
+    if (w < 8 || h < 6)
+        return;
+    // Top & bottom edges inset 2 px (outer 2 px restored to panel bg for smooth corners)
+    rg_gui_draw_rect(x, y, 2, 1, 0, 0, outer_bg);
+    rg_gui_draw_rect(x + 2, y, w - 4, 1, 0, 0, border_col);
+    rg_gui_draw_rect(x + w - 2, y, 2, 1, 0, 0, outer_bg);
+
+    rg_gui_draw_rect(x, y + h - 1, 2, 1, 0, 0, outer_bg);
+    rg_gui_draw_rect(x + 2, y + h - 1, w - 4, 1, 0, 0, border_col);
+    rg_gui_draw_rect(x + w - 2, y + h - 1, 2, 1, 0, 0, outer_bg);
+
+    // Side edges (between rounded corners)
+    rg_gui_draw_rect(x, y + 2, 1, h - 4, 0, 0, border_col);
+    rg_gui_draw_rect(x + w - 1, y + 2, 1, h - 4, 0, 0, border_col);
+
+    // Corner transition pixels
+    rg_gui_draw_rect(x, y + 1, 1, 1, 0, 0, outer_bg);
+    rg_gui_draw_rect(x + 1, y + 1, 1, 1, 0, 0, border_col);
+    rg_gui_draw_rect(x + w - 2, y + 1, 1, 1, 0, 0, border_col);
+    rg_gui_draw_rect(x + w - 1, y + 1, 1, 1, 0, 0, outer_bg);
+
+    rg_gui_draw_rect(x, y + h - 2, 1, 1, 0, 0, outer_bg);
+    rg_gui_draw_rect(x + 1, y + h - 2, 1, 1, 0, 0, border_col);
+    rg_gui_draw_rect(x + w - 2, y + h - 2, 1, 1, 0, 0, border_col);
+    rg_gui_draw_rect(x + w - 1, y + h - 2, 1, 1, 0, 0, outer_bg);
+
+    // Crisp 2 px gold accent bar on the left inside the pill
+    rg_gui_draw_rect(x + 3, y + 3, 2, RG_MAX(1, h - 6), 0, 0, ASTRO_C_GOLD);
+    (void)fill_col;
+}
+
+static void draw_dialog_footer_hints(void)
+{
+    typedef struct {
+        const ui_btn_icon_t *icon;
+        const char *label;
+    } dlg_hint_t;
+
+    const dlg_hint_t hints[] = {
+        {&ui_btn_dpad, _("Naviguer")},
+        {&ui_btn_a,    _("Valider")},
+        {&ui_btn_b,    _("Retour")},
+    };
+    const int count = (int)RG_COUNT(hints);
+    const int fy = gui.screen_height - 18;
+    const int fh = 18;
+    const int icon_gap = 4;
+    const int item_gap = 14;
+
+    rg_gui_draw_rect(0, fy, gui.screen_width, fh, 0, 0, ASTRO_C_PANEL_BG);
+    draw_astro_soft_divider(8, fy, gui.screen_width - 16, ASTRO_C_PANEL_BG, ASTRO_RGB565(64, 108, 176));
+
+    int total_w = 0;
+    int lw[count];
+    for (int i = 0; i < count; ++i)
+    {
+        lw[i] = TEXT_RECT(hints[i].label, 0).width;
+        total_w += hints[i].icon->w + icon_gap + lw[i];
+        if (i < count - 1)
+            total_w += item_gap;
+    }
+
+    int x = (gui.screen_width - total_w) / 2;
+    if (x < 4) x = 4;
+    for (int i = 0; i < count; ++i)
+    {
+        int iy = fy + 1 + ((fh - 1 - hints[i].icon->h) / 2);
+        draw_btn_icon(x, iy, hints[i].icon, ASTRO_C_PANEL_BG);
+        x += hints[i].icon->w + icon_gap;
+        int ty = fy + 1 + ((fh - 1 - gui.font_height) / 2);
+        rg_gui_draw_text(x, ty, lw[i] + 2, hints[i].label, ASTRO_C_WHITE, ASTRO_C_PANEL_BG, RG_TEXT_NO_PADDING);
+        x += lw[i] + item_gap;
+    }
 }
 
 void rg_gui_draw_status_bars(void)
 {
+    const rg_app_t *app = rg_system_get_app();
+    if (!app->initialized)
+        return;
+
+    if (app->isLauncher)
+    {
+        if (!gui.theme_name[0])
+            draw_dialog_footer_hints();
+        return;
+    }
+
     size_t max_len = gui.screen_width / 8;
     char header[max_len];
     char footer[max_len];
-
-    const rg_app_t *app = rg_system_get_app();
     rg_stats_t stats = rg_system_get_stats();
-
-    if (!app->initialized || app->isLauncher)
-        return;
 
     snprintf(header, max_len, "SPEED: %d%% (%d %d) / BUSY: %d%%",
         (int)roundf(stats.speedPercent),
@@ -647,16 +1032,22 @@ void rg_gui_draw_status_bars(void)
         (int)app->frameskip,
         (int)roundf(stats.busyPercent));
 
-    if (app->romPath && strlen(app->romPath) > max_len - 1)
-        snprintf(footer, max_len, "...%s", app->romPath + (strlen(app->romPath) - (max_len - 4)));
-    else if (app->romPath)
-        snprintf(footer, max_len, "%s", app->romPath);
-    else
-        snprintf(footer, max_len, "Retro-Go %s", app->version);
+    rg_gui_draw_text(0, RG_GUI_TOP, gui.screen_width, header, ASTRO_C_GOLD, ASTRO_C_PANEL_BG, 0);
 
-    // FIXME: Respect gui.margins (draw black background full screen_width, but pad the text if needed)
-    rg_gui_draw_text(0, RG_GUI_TOP, gui.screen_width, header, C_WHITE, C_BLACK, 0);
-    rg_gui_draw_text(0, RG_GUI_BOTTOM, gui.screen_width, footer, C_WHITE, C_BLACK, 0);
+    if (!gui.theme_name[0])
+    {
+        draw_dialog_footer_hints();
+    }
+    else
+    {
+        if (app->romPath && strlen(app->romPath) > max_len - 1)
+            snprintf(footer, max_len, "...%s", app->romPath + (strlen(app->romPath) - (max_len - 4)));
+        else if (app->romPath)
+            snprintf(footer, max_len, "%s", app->romPath);
+        else
+            snprintf(footer, max_len, "Astro-Go %s", app->version);
+        rg_gui_draw_text(0, RG_GUI_BOTTOM, gui.screen_width, footer, ASTRO_C_SILVER, ASTRO_C_PANEL_BG, 0);
+    }
 
     rg_gui_draw_icons();
 }
@@ -680,14 +1071,15 @@ rg_rect_t rg_gui_draw_dialog(const char *title, const rg_gui_option_t *options, 
     const int font_height = gui.font_height;
     const int max_box_width = 0.82f * gui.screen_width;
     const int max_box_height = 0.82f * gui.screen_height;
-    const int box_padding = 6;
-    const int row_padding_y = 0; // now handled by draw_text
+    const bool astro_ui = !gui.theme_name[0];
+    const int box_padding = astro_ui ? 8 : 6;
+    const int row_padding_y = astro_ui ? 2 : 0; // spacious modern rows in Astro-Go theme
     const int row_padding_x = 8;
     const int max_inner_width = max_box_width - sep_width - (row_padding_x + box_padding) * 2;
 
     int box_x, box_y;
     int box_width = box_padding * 2;
-    int box_height = box_padding * 2 + (title ? font_height + 6 : 0);
+    int box_height = box_padding * 2 + (title ? font_height + (astro_ui ? 9 : 6) : 0);
     int inner_width = TEXT_RECT(title, 0).width;
     int col1_width = -1;
     int col2_width = -1;
@@ -738,9 +1130,22 @@ rg_rect_t rg_gui_draw_dialog(const char *title, const rg_gui_option_t *options, 
     if (title)
     {
         int width = inner_width + row_padding_x * 2;
-        rg_gui_draw_text(x, y, width, title, gui.style.box_header, gui.style.box_background, RG_TEXT_ALIGN_CENTER);
-        rg_gui_draw_rect(x, y + font_height, width, 6, 0, 0, gui.style.box_background);
-        y += font_height + 6;
+        if (astro_ui)
+        {
+            const rg_color_t hdr_bg = ASTRO_RGB565(20, 34, 72);
+            rg_gui_draw_rect(x, y, width, font_height + 4, 0, 0, hdr_bg);
+            rg_gui_draw_rect(x + 2, y, RG_MAX(0, width - 4), 1, 0, 0, ASTRO_RGB565(40, 68, 128));
+            rg_gui_draw_text(x, y + 2, width, title, gui.style.box_header, hdr_bg, RG_TEXT_ALIGN_CENTER);
+            rg_gui_draw_rect(x, y + font_height + 4, width, 5, 0, 0, gui.style.box_background);
+            draw_astro_soft_divider(x + 6, y + font_height + 6, RG_MAX(0, width - 12), gui.style.box_background, ASTRO_RGB565(76, 132, 208));
+            y += font_height + 9;
+        }
+        else
+        {
+            rg_gui_draw_text(x, y, width, title, gui.style.box_header, gui.style.box_background, RG_TEXT_ALIGN_CENTER);
+            rg_gui_draw_rect(x, y + font_height, width, 6, 0, 0, gui.style.box_background);
+            y += font_height + 6;
+        }
     }
 
     int list_top_i = 0;
@@ -761,7 +1166,7 @@ rg_rect_t rg_gui_draw_dialog(const char *title, const rg_gui_option_t *options, 
 
     for (int i = list_top_i; i < options_count; i++)
     {
-        uint16_t color, fg, bg;
+        uint16_t color, fg, bg, val_fg;
         int xx = x + row_padding_x;
         int yy = y + row_padding_y;
         int height = 8;
@@ -774,8 +1179,39 @@ rg_rect_t rg_gui_draw_dialog(const char *title, const rg_gui_option_t *options, 
             color = gui.style.item_disabled;
 
         bool highlight = (options[i].flags & RG_DIALOG_FLAG_MODE_MASK) != RG_DIALOG_FLAG_SKIP && i == sel;
-        fg = highlight ? gui.style.box_background : color;
-        bg = highlight ? color : gui.style.box_background;
+        if (astro_ui)
+        {
+            if (highlight)
+            {
+                fg = ASTRO_C_WHITE;
+                val_fg = ASTRO_C_GOLD;
+                bg = ASTRO_RGB565(28, 54, 112);
+            }
+            else if (options[i].flags == RG_DIALOG_FLAG_NORMAL)
+            {
+                fg = ASTRO_C_SILVER;
+                val_fg = ASTRO_RGB565(120, 204, 248);
+                bg = gui.style.box_background;
+            }
+            else if (options[i].flags == RG_DIALOG_FLAG_MESSAGE)
+            {
+                fg = ASTRO_C_SILVER;
+                val_fg = ASTRO_C_WHITE;
+                bg = gui.style.box_background;
+            }
+            else
+            {
+                fg = color;
+                val_fg = color;
+                bg = gui.style.box_background;
+            }
+        }
+        else
+        {
+            fg = highlight ? gui.style.box_background : color;
+            val_fg = fg;
+            bg = highlight ? color : gui.style.box_background;
+        }
 
         if (y + row_height[i] >= box_y + box_height)
             break;
@@ -785,15 +1221,21 @@ rg_rect_t rg_gui_draw_dialog(const char *title, const rg_gui_option_t *options, 
         if (options[i].flags == RG_DIALOG_FLAG_HIDDEN)
             continue;
 
-        if (false && options[i].flags == RG_DIALOG_FLAG_SEPARATOR)
+        bool is_dash_sep = (astro_ui &&
+                            (options[i].flags == RG_DIALOG_FLAG_SEPARATOR ||
+                             (options[i].flags == RG_DIALOG_FLAG_SKIP && options[i].label &&
+                              strncmp(options[i].label, "---", 3) == 0)));
+        if (is_dash_sep)
         {
-            // FIXME: Draw a nice dim line...
+            height = row_height[i] - row_padding_y * 2;
+            rg_gui_draw_rect(x, y, inner_width + row_padding_x * 2, row_height[i], 0, 0, gui.style.box_background);
+            draw_astro_soft_divider(xx, y + row_height[i] / 2, inner_width, gui.style.box_background, ASTRO_RGB565(64, 96, 152));
         }
         else if (options[i].value)
         {
             rg_gui_draw_text(xx, yy, col1_width, options[i].label, fg, bg, 0);
             rg_gui_draw_text(xx + col1_width, yy, sep_width, ": ", fg, bg, 0);
-            height = rg_gui_draw_text(xx + col1_width + sep_width, yy, col2_width, options[i].value, fg, bg, RG_TEXT_MULTILINE).height;
+            height = rg_gui_draw_text(xx + col1_width + sep_width, yy, col2_width, options[i].value, val_fg, bg, RG_TEXT_MULTILINE).height;
             if ((height / font_height) >= 2) // Multiline value, must fill sep and label
                 rg_gui_draw_rect(xx, yy + font_height + 1, inner_width - col2_width, height - font_height, 0, 0, bg);
         }
@@ -802,10 +1244,27 @@ rg_rect_t rg_gui_draw_dialog(const char *title, const rg_gui_option_t *options, 
             height = rg_gui_draw_text(xx, yy, inner_width, options[i].label, fg, bg, RG_TEXT_MULTILINE).height;
         }
 
-        rg_gui_draw_rect(x, yy, row_padding_x, height, 0, 0, bg);
-        rg_gui_draw_rect(xx + inner_width, yy, row_padding_x, height, 0, 0, bg);
-        rg_gui_draw_rect(x, y, inner_width + row_padding_x * 2, row_padding_y, 0, 0, bg);
-        rg_gui_draw_rect(x, yy + height, inner_width + row_padding_x * 2, row_padding_y, 0, 0, bg);
+        if (!is_dash_sep)
+        {
+            int total_h = height + row_padding_y * 2;
+            rg_gui_draw_rect(x, yy, row_padding_x, height, 0, 0, bg);
+            rg_gui_draw_rect(xx + inner_width, yy, row_padding_x, height, 0, 0, bg);
+            rg_gui_draw_rect(x, y, inner_width + row_padding_x * 2, row_padding_y, 0, 0, bg);
+            rg_gui_draw_rect(x, yy + height, inner_width + row_padding_x * 2, row_padding_y, 0, 0, bg);
+            if (astro_ui)
+            {
+                if (highlight)
+                {
+                    draw_astro_sel_pill(x, y, inner_width + row_padding_x * 2, total_h,
+                                        ASTRO_RGB565(96, 176, 248), bg, gui.style.box_background);
+                }
+                else if (options[i].flags == RG_DIALOG_FLAG_NORMAL && i + 1 < (int)options_count && (i + 1) != sel &&
+                         (y + total_h + row_height[i + 1] < box_y + box_height))
+                {
+                    rg_gui_draw_rect(xx, y + total_h - 1, inner_width, 1, 0, 0, ASTRO_RGB565(22, 34, 68));
+                }
+            }
+        }
 
         y += height + row_padding_y * 2;
     }
@@ -815,30 +1274,49 @@ rg_rect_t rg_gui_draw_dialog(const char *title, const rg_gui_option_t *options, 
         rg_gui_draw_rect(box_x, y, box_width, (box_y + box_height) - y, 0, 0, gui.style.box_background);
     }
 
-    // Draw box border
+    // Fill inner box padding cleanly
     rg_gui_draw_rect(box_x, box_y, box_width, box_height, box_padding, gui.style.box_background, C_NONE);
-    rg_gui_draw_rect(box_x - 1, box_y - 1, box_width + 2, box_height + 2, 1, gui.style.box_border, C_NONE);
-
-    // Draw box shadow
-    // rg_gui_draw_rect(box_x + box_width + 4, box_y + box_height, box_width, 4, 0, C_NONE, gui.style.shadow); // Bottom
-    // rg_gui_draw_rect(box_x + box_width, box_y + 4, 4, box_height, 0, C_NONE, gui.style.shadow); // left
-
-    // Basic scroll indicators are overlayed at the end...
-    if (list_top_i > 0)
+    if (astro_ui)
     {
-        int x = box_x + box_width - 10;
-        int y = box_y + box_padding + 2;
-        rg_gui_draw_rect(x + 0, y - 0, 6, 2, 0, 0, gui.style.scrollbar);
-        rg_gui_draw_rect(x + 1, y - 2, 4, 2, 0, 0, gui.style.scrollbar);
-        rg_gui_draw_rect(x + 2, y - 4, 2, 2, 0, 0, gui.style.scrollbar);
+        // Smooth 3 px rounded cosmic outer frame (outer corner pixels left untouched)
+        draw_astro_rounded_frame(box_x - 1, box_y - 1, box_width + 2, box_height + 2,
+                                 gui.style.box_border, gui.style.box_background);
+        // Slim vertical scrollbar on right edge when dialog overflows
+        if (options_count > 0 && (list_top_i > 0 || list_end_i + 1 < (int)options_count))
+        {
+            int sb_x = box_x + box_width - 5;
+            int sb_y = box_y + box_padding + (title ? font_height + 9 : 0);
+            int sb_h = (box_y + box_height - box_padding) - sb_y;
+            if (sb_h > 12)
+            {
+                int vis = RG_MAX(1, list_end_i - list_top_i + 1);
+                int thumb_h = RG_MAX(12, (sb_h * vis) / (int)options_count);
+                int max_top = RG_MAX(1, (int)options_count - vis);
+                int thumb_y = sb_y + ((sb_h - thumb_h) * list_top_i) / max_top;
+                rg_gui_draw_rect(sb_x, sb_y, 3, sb_h, 0, 0, ASTRO_RGB565(20, 32, 62));
+                rg_gui_draw_rect(sb_x, thumb_y, 3, thumb_h, 0, 0, ASTRO_C_CYAN);
+            }
+        }
     }
-    if (list_end_i + 1 < options_count)
+    else
     {
-        int x = box_x + box_width - 10;
-        int y = box_y + box_height - 6;
-        rg_gui_draw_rect(x + 0, y - 4, 6, 2, 0, 0, gui.style.scrollbar);
-        rg_gui_draw_rect(x + 1, y - 2, 4, 2, 0, 0, gui.style.scrollbar);
-        rg_gui_draw_rect(x + 2, y - 0, 2, 2, 0, 0, gui.style.scrollbar);
+        rg_gui_draw_rect(box_x - 1, box_y - 1, box_width + 2, box_height + 2, 1, gui.style.box_border, C_NONE);
+        if (list_top_i > 0)
+        {
+            int sx = box_x + box_width - 10;
+            int sy = box_y + box_padding + 2;
+            rg_gui_draw_rect(sx + 0, sy - 0, 6, 2, 0, 0, gui.style.scrollbar);
+            rg_gui_draw_rect(sx + 1, sy - 2, 4, 2, 0, 0, gui.style.scrollbar);
+            rg_gui_draw_rect(sx + 2, sy - 4, 2, 2, 0, 0, gui.style.scrollbar);
+        }
+        if (list_end_i + 1 < options_count)
+        {
+            int sx = box_x + box_width - 10;
+            int sy = box_y + box_height - 6;
+            rg_gui_draw_rect(sx + 0, sy - 4, 6, 2, 0, 0, gui.style.scrollbar);
+            rg_gui_draw_rect(sx + 1, sy - 2, 4, 2, 0, 0, gui.style.scrollbar);
+            rg_gui_draw_rect(sx + 2, sy - 0, 2, 2, 0, 0, gui.style.scrollbar);
+        }
     }
 
     return (rg_rect_t){box_x, box_y, box_width, box_height};
@@ -915,9 +1393,15 @@ intptr_t rg_gui_dialog(const char *title, const rg_gui_option_t *options_const, 
 
     while (event != RG_DIALOG_SELECT && event != RG_DIALOG_CANCEL)
     {
+        uint32_t ble_key = s_dialog_tick_cb ? s_dialog_tick_cb() : 0;
         // TO DO: Add acceleration!
         joystick_old = ((rg_system_timer() - joystick_last) > 300000) ? 0 : joystick;
         joystick = rg_input_read_gamepad();
+        if (ble_key)
+        {
+            joystick |= ble_key;
+            joystick_old &= ~ble_key;
+        }
         event = RG_DIALOG_VOID;
 
         if (joystick ^ joystick_old)
@@ -1635,6 +2119,17 @@ static rg_gui_event_t show_clock_cb(rg_gui_option_t *option, rg_gui_event_t even
     return RG_DIALOG_VOID;
 }
 
+static rg_gui_event_t show_battery_pct_cb(rg_gui_option_t *option, rg_gui_event_t event)
+{
+    if (event == RG_DIALOG_PREV || event == RG_DIALOG_NEXT || event == RG_DIALOG_ENTER)
+    {
+        rg_gui_set_show_battery_pct(!gui.show_battery_pct);
+        return RG_DIALOG_REDRAW;
+    }
+    strcpy(option->value, gui.show_battery_pct ? _("On") : _("Off"));
+    return RG_DIALOG_VOID;
+}
+
 static rg_gui_event_t timezone_cb(rg_gui_option_t *option, rg_gui_event_t event)
 {
     const char utc_offsets[][10] = {"UTC-12:00", "UTC-11:00", "UTC-10:00", "UTC-09:00", "UTC-09:30", "UTC-08:00",
@@ -2012,6 +2507,223 @@ static rg_gui_event_t app_options_cb(rg_gui_option_t *option, rg_gui_event_t eve
     return RG_DIALOG_VOID;
 }
 
+#if defined(RG_HAPTIC_DRIVER) && RG_HAPTIC_DRIVER
+static rg_gui_event_t haptic_lib_cb(rg_gui_option_t *option, rg_gui_event_t event)
+{
+    static const char *labels[5] = {"Lib A", "Lib B (Fast)", "Lib C (Coin)", "Lib D (Heavy)", "Lib E"};
+    int lib = (int)rg_haptic_get_library();
+    int prev = lib;
+
+    if (event == RG_DIALOG_PREV && --lib < 1)
+        lib = 5;
+    if (event == RG_DIALOG_NEXT && ++lib > 5)
+        lib = 1;
+
+    if (lib != prev)
+    {
+        rg_haptic_set_library((uint8_t)lib);
+        rg_task_delay(90);
+        rg_haptic_preview_click();
+    }
+
+    if (lib < 1 || lib > 5)
+        lib = 3;
+    strcpy(option->value, _(labels[lib - 1]));
+    return RG_DIALOG_VOID;
+}
+
+static rg_gui_event_t haptic_test_click_cb(rg_gui_option_t *option, rg_gui_event_t event)
+{
+    if (event == RG_DIALOG_ENTER)
+    {
+        rg_task_delay(90);
+        rg_haptic_preview_click();
+    }
+    return RG_DIALOG_VOID;
+}
+
+static rg_gui_event_t haptic_test_rumble_cb(rg_gui_option_t *option, rg_gui_event_t event)
+{
+    if (event == RG_DIALOG_ENTER)
+    {
+        rg_haptic_set_rumble(true, 90);
+        rg_task_delay(350);
+        rg_haptic_set_rumble(false, 0);
+    }
+    return RG_DIALOG_VOID;
+}
+
+static rg_gui_event_t haptic_cal_cb(rg_gui_option_t *option, rg_gui_event_t event)
+{
+    if (event == RG_DIALOG_ENTER)
+    {
+        rg_gui_draw_message(_("Calibrating motor..."));
+        bool ok = rg_haptic_calibrate();
+        if (ok)
+        {
+            rg_task_delay(90);
+            rg_haptic_preview_click();
+            rg_gui_alert(_("Auto-calibrate"), _("Calibration OK"));
+        }
+        else
+        {
+            rg_gui_alert(_("Auto-calibrate"), _("Calibration failed"));
+        }
+        return RG_DIALOG_REDRAW;
+    }
+    return RG_DIALOG_VOID;
+}
+
+static rg_gui_event_t haptic_reinit_cb(rg_gui_option_t *option, rg_gui_event_t event)
+{
+    if (event == RG_DIALOG_ENTER)
+    {
+        bool ok = rg_haptic_reinit();
+        if (ok)
+        {
+            if (rg_haptic_get_mode() == RG_HAPTIC_OFF)
+                rg_haptic_set_mode(RG_HAPTIC_MEDIUM);
+            rg_settings_commit();
+            rg_task_delay(50);
+            rg_haptic_play_effect(RG_HAPTIC_EFFECT_STRONG);
+            rg_gui_alert(_("Re-enable motor"), _("Haptic OK"));
+        }
+        else
+        {
+            rg_gui_alert(_("Re-enable motor"), _("DRV2605L not found"));
+        }
+        return RG_DIALOG_REDRAW;
+    }
+    return RG_DIALOG_VOID;
+}
+
+static rg_gui_event_t haptic_style_cb(rg_gui_option_t *option, rg_gui_event_t event)
+{
+    static const char *labels[RG_HAPTIC_STYLE_COUNT] = {"Sharp", "Strong", "Crisp", "Soft", "Bump", "Double"};
+
+    if (event == RG_DIALOG_ENTER)
+    {
+        const rg_gui_option_t options[] = {
+            {0, _("Re-enable motor"), NULL, RG_DIALOG_FLAG_NORMAL, &haptic_reinit_cb},
+            {0, _("ROM library"),     "-",  RG_DIALOG_FLAG_NORMAL, &haptic_lib_cb},
+            {0, _("Test click"),      NULL, RG_DIALOG_FLAG_NORMAL, &haptic_test_click_cb},
+            {0, _("Test rumble"),     NULL, RG_DIALOG_FLAG_NORMAL, &haptic_test_rumble_cb},
+            {0, _("Auto-calibrate"),  NULL, RG_DIALOG_FLAG_NORMAL, &haptic_cal_cb},
+            RG_DIALOG_END,
+        };
+        rg_gui_dialog(_("Haptic tuning"), options, 0);
+        rg_settings_commit();
+        return RG_DIALOG_REDRAW;
+    }
+
+    if (!rg_haptic_is_available())
+    {
+        strcpy(option->value, _("N/A"));
+        return RG_DIALOG_VOID;
+    }
+
+    int style = (int)rg_haptic_get_style();
+    int prev = style;
+
+    if (event == RG_DIALOG_PREV && --style < 0)
+        style = RG_HAPTIC_STYLE_COUNT - 1;
+    if (event == RG_DIALOG_NEXT && ++style >= RG_HAPTIC_STYLE_COUNT)
+        style = 0;
+
+    if (style != prev)
+    {
+        rg_haptic_set_style((rg_haptic_style_t)style);
+        rg_task_delay(90);
+        rg_haptic_preview_click();
+    }
+
+    strcpy(option->value, _(labels[style % RG_HAPTIC_STYLE_COUNT]));
+    return RG_DIALOG_VOID;
+}
+
+static rg_gui_event_t haptic_update_cb(rg_gui_option_t *option, rg_gui_event_t event)
+{
+    const char *labels[RG_HAPTIC_MODE_COUNT] = {_("Off"), _("Game only"), _("Low"), _("Medium"), _("High")};
+    int mode = (int)rg_haptic_get_mode();
+    int prev = mode;
+
+    if (event == RG_DIALOG_PREV && --mode < 0)
+        mode = RG_HAPTIC_MODE_COUNT - 1;
+    if ((event == RG_DIALOG_NEXT || event == RG_DIALOG_ENTER) && ++mode >= RG_HAPTIC_MODE_COUNT)
+        mode = 0;
+
+    if (mode != prev)
+    {
+        if (mode != RG_HAPTIC_OFF && !rg_haptic_is_available())
+            rg_haptic_reinit();
+        rg_haptic_set_mode((rg_haptic_mode_t)mode);
+        rg_task_delay(90);
+        if (mode >= RG_HAPTIC_LOW)
+            rg_haptic_preview_click();
+        else if (mode == RG_HAPTIC_GAME_ONLY)
+            rg_haptic_play_effect(RG_HAPTIC_EFFECT_BUMP);
+    }
+
+    if (!rg_haptic_is_available())
+        strcpy(option->value, _("N/A"));
+    else
+        strcpy(option->value, labels[mode % RG_HAPTIC_MODE_COUNT]);
+
+    return RG_DIALOG_VOID;
+}
+#endif
+
+static rg_gui_event_t about_entry_cb(rg_gui_option_t *option, rg_gui_event_t event)
+{
+    if (event == RG_DIALOG_ENTER)
+    {
+        rg_gui_about_menu();
+        return RG_DIALOG_REDRAW;
+    }
+    return RG_DIALOG_VOID;
+}
+
+static rg_gui_event_t system_advanced_cb(rg_gui_option_t *option, rg_gui_event_t event)
+{
+    if (event != RG_DIALOG_ENTER)
+        return RG_DIALOG_VOID;
+
+    const rg_app_t *app = rg_system_get_app();
+    rg_gui_option_t options[16] = {
+        {0, _("Audio out"),     "-", RG_DIALOG_FLAG_NORMAL, &audio_update_cb},
+        #if defined(RG_HAPTIC_DRIVER) && RG_HAPTIC_DRIVER
+        {0, _("Haptic style"),  "-", RG_DIALOG_FLAG_NORMAL, &haptic_style_cb},
+        #endif
+        RG_DIALOG_END,
+    };
+
+    if (app->isLauncher)
+    {
+        const rg_gui_option_t launcher_sys[] = {
+            {0, _("Font type"),      "-",  RG_DIALOG_FLAG_NORMAL, &font_type_cb},
+            {0, _("Theme"),          "-",  RG_DIALOG_FLAG_NORMAL, &theme_cb},
+            {0, _("Show clock"),     "-",  RG_DIALOG_FLAG_NORMAL, &show_clock_cb},
+            {0, _("Battery %"),      "-",  RG_DIALOG_FLAG_NORMAL, &show_battery_pct_cb},
+            {0, _("Timezone"),       "-",  RG_DIALOG_FLAG_NORMAL, &timezone_cb},
+            {0, _("Language"),       "-",  RG_DIALOG_FLAG_NORMAL, &language_cb},
+            #ifdef RG_GPIO_LED
+            {0, _("LED options"),    NULL, RG_DIALOG_FLAG_NORMAL, &led_indicator_cb},
+            #endif
+            #ifdef RG_ENABLE_NETWORKING
+            {0, _("Wi-Fi options"),  NULL, RG_DIALOG_FLAG_NORMAL, &wifi_cb},
+            #endif
+            RG_DIALOG_SEPARATOR,
+            {0, _("About Astro-Go"), NULL, RG_DIALOG_FLAG_NORMAL, &about_entry_cb},
+            RG_DIALOG_END,
+        };
+        memcpy(options + get_dialog_items_count(options), launcher_sys, sizeof(launcher_sys));
+    }
+
+    rg_gui_dialog(_("System & Advanced"), options, 0);
+    rg_settings_commit();
+    return RG_DIALOG_REDRAW;
+}
+
 void rg_gui_options_menu(void)
 {
     rg_gui_option_t options[20] = {
@@ -2019,47 +2731,48 @@ void rg_gui_options_menu(void)
         {0, _("Brightness"),    "-", RG_DIALOG_FLAG_NORMAL, &brightness_update_cb},
         #endif
         {0, _("Volume"),        "-", RG_DIALOG_FLAG_NORMAL, &volume_update_cb},
-        {0, _("Audio out"),     "-", RG_DIALOG_FLAG_NORMAL, &audio_update_cb},
-        RG_DIALOG_END,
-    };
-    const rg_gui_option_t misc_options[] = {
-        {0, _("Font type"),     "-", RG_DIALOG_FLAG_NORMAL, &font_type_cb},
-        {0, _("Theme"),         "-", RG_DIALOG_FLAG_NORMAL, &theme_cb},
-        {0, _("Show clock"),    "-", RG_DIALOG_FLAG_NORMAL, &show_clock_cb},
-        {0, _("Timezone"),      "-", RG_DIALOG_FLAG_NORMAL, &timezone_cb},
-        {0, _("Language"),      "-", RG_DIALOG_FLAG_NORMAL, &language_cb},
-        #ifdef RG_GPIO_LED // Only show disk LED option if disk LED GPIO pin is defined
-        {0, _("LED options"),   NULL, RG_DIALOG_FLAG_NORMAL, &led_indicator_cb},
+        #if defined(RG_HAPTIC_DRIVER) && RG_HAPTIC_DRIVER
+        {0, _("Haptic"),        "-", RG_DIALOG_FLAG_NORMAL, &haptic_update_cb},
         #endif
-        #ifdef RG_ENABLE_NETWORKING
-        {0, _("Wi-Fi options"), NULL, RG_DIALOG_FLAG_NORMAL, &wifi_cb},
-        #endif
-        {0, _("Launcher options"), NULL, RG_DIALOG_FLAG_NORMAL, &app_options_cb},
-        RG_DIALOG_END,
-    };
-    const rg_gui_option_t game_options[] = {
-        {0, _("Scaling"),       "-", RG_DIALOG_FLAG_NORMAL, &scaling_update_cb},
-        {0, _("Factor"),        "-", RG_DIALOG_FLAG_HIDDEN, &custom_zoom_cb},
-        {0, _("Filter"),        "-", RG_DIALOG_FLAG_NORMAL, &filter_update_cb},
-        {0, _("Border"),        "-", RG_DIALOG_FLAG_NORMAL, &border_update_cb},
-        {0, _("Speed"),         "-", RG_DIALOG_FLAG_NORMAL, &speedup_update_cb},
-        // {0, _("Misc options"),  NULL, RG_DIALOG_FLAG_NORMAL, &misc_options_cb},
-        #if CONFIG_IDF_TARGET_ESP32 || CONFIG_IDF_TARGET_ESP32S3 // && !RG_BUILD_RELEASE
-        {0, _("Overclock"),     "-", RG_DIALOG_FLAG_NORMAL, &overclock_cb},
-        #endif
-        {0, _("Emulator options"), NULL, RG_DIALOG_FLAG_NORMAL, &app_options_cb},
         RG_DIALOG_END,
     };
 
     const rg_app_t *app = rg_system_get_app();
     if (app->isLauncher)
-        memcpy(options + get_dialog_items_count(options), misc_options, sizeof(misc_options));
+    {
+        size_t idx = get_dialog_items_count(options);
+        options[idx++] = (rg_gui_option_t)RG_DIALOG_SEPARATOR;
+        options[idx] = (rg_gui_option_t)RG_DIALOG_END;
+
+        if (app->handlers.options)
+        {
+            app->handlers.options(options + idx);
+            idx = get_dialog_items_count(options);
+        }
+        options[idx++] = (rg_gui_option_t){0, _("System & Advanced"), NULL, RG_DIALOG_FLAG_NORMAL, &system_advanced_cb};
+        options[idx] = (rg_gui_option_t)RG_DIALOG_END;
+    }
     else
+    {
+        const rg_gui_option_t game_options[] = {
+            {0, _("Scaling"),           "-",  RG_DIALOG_FLAG_NORMAL, &scaling_update_cb},
+            {0, _("Factor"),            "-",  RG_DIALOG_FLAG_HIDDEN, &custom_zoom_cb},
+            {0, _("Filter"),            "-",  RG_DIALOG_FLAG_NORMAL, &filter_update_cb},
+            {0, _("Border"),            "-",  RG_DIALOG_FLAG_NORMAL, &border_update_cb},
+            {0, _("Speed"),             "-",  RG_DIALOG_FLAG_NORMAL, &speedup_update_cb},
+            #if CONFIG_IDF_TARGET_ESP32 || CONFIG_IDF_TARGET_ESP32S3
+            {0, _("Overclock"),         "-",  RG_DIALOG_FLAG_NORMAL, &overclock_cb},
+            #endif
+            {0, _("Emulator options"),  NULL, RG_DIALOG_FLAG_NORMAL, &app_options_cb},
+            {0, _("System & Advanced"), NULL, RG_DIALOG_FLAG_NORMAL, &system_advanced_cb},
+            RG_DIALOG_END,
+        };
         memcpy(options + get_dialog_items_count(options), game_options, sizeof(game_options));
+    }
 
     rg_audio_set_mute(true);
 
-    rg_gui_dialog(_("Options"), options, 0);
+    rg_gui_dialog(_("Settings"), options, 0);
     rg_settings_commit();
 
     rg_audio_set_mute(false);
@@ -2068,16 +2781,17 @@ void rg_gui_options_menu(void)
 void rg_gui_about_menu(void)
 {
     const rg_app_t *app = rg_system_get_app();
-    bool have_option_btn = rg_input_key_is_present(RG_KEY_OPTION);
+    const char *serial = rg_system_get_serial();
 
     // TODO: Add indicator whether or not the build is a release, and if it's official (built by me)
     rg_gui_option_t options[20] = {
         {0, _("Version"), (char *)app->version, RG_DIALOG_FLAG_NORMAL, NULL},
-        {0, _("Date"), (char *)app->buildDate, RG_DIALOG_FLAG_NORMAL, NULL},
-        {0, _("Target"), (char *)RG_TARGET_NAME, RG_DIALOG_FLAG_NORMAL, NULL},
+        {0, _("Serial"),  (char *)(serial && serial[0] ? serial : _("N/A")), RG_DIALOG_FLAG_NORMAL, NULL},
+        {0, _("Date"),    (char *)app->buildDate, RG_DIALOG_FLAG_NORMAL, NULL},
+        {0, _("Target"),  (char *)RG_TARGET_NAME, RG_DIALOG_FLAG_NORMAL, NULL},
         {0, _("Website"), (char *)RG_PROJECT_WEBSITE, RG_DIALOG_FLAG_NORMAL, NULL},
         RG_DIALOG_SEPARATOR,
-        {4, _("Options"), NULL, have_option_btn ? RG_DIALOG_FLAG_HIDDEN : RG_DIALOG_FLAG_NORMAL , NULL},
+        {4, _("Options"), NULL, RG_DIALOG_FLAG_NORMAL, NULL},
         // {1, _("View credits", NULL, RG_DIALOG_FLAG_NORMAL, NULL},
         {2, _("Debug menu"), NULL, RG_DIALOG_FLAG_NORMAL, NULL},
         {3, _("Reset settings"), NULL, RG_DIALOG_FLAG_NORMAL, NULL},
@@ -2089,7 +2803,7 @@ void rg_gui_about_menu(void)
 
     while (true)
     {
-        switch (rg_gui_dialog(_("About Retro-Go"), options, 4))
+        switch (rg_gui_dialog(_("About Astro-Go"), options, 6))
         {
             case 1:
                 // FIXME: This should probably be a regular dialog so that it's scrollable!
@@ -2120,7 +2834,7 @@ void rg_gui_debug_menu(void)
     char screen_res[20], source_res[20], scaled_res[20];
     char stack_hwm[20], heap_free[20], block_free[20];
     char local_time[32], timezone[32], uptime[20];
-    char battery_info[20], frame_time[20], overclock[20];
+    char battery_info[24], frame_time[20], overclock[20];
     char app_name[32], network_str[64];
 
     const rg_gui_option_t options[] = {
@@ -2176,7 +2890,8 @@ void rg_gui_debug_menu(void)
 
     rg_battery_t battery;
     if (rg_input_read_battery_raw(&battery))
-        snprintf(battery_info, sizeof(battery_info), "%.2f%% | %.2fV", battery.level, battery.volts);
+        snprintf(battery_info, sizeof(battery_info), "%.0f%% | %.2fV%s", battery.level, battery.volts,
+                 battery.charging ? " CHG" : ((battery.low_alert || battery.critical_alert) ? " LOW" : ""));
     else
         snprintf(battery_info, sizeof(battery_info), "N/A");
 
@@ -2275,7 +2990,6 @@ int rg_gui_savestate_menu(const char *title, const char *rom_path)
 void rg_gui_game_menu(void)
 {
     const char *rom_path = rg_system_get_app()->romPath;
-    bool have_option_btn = rg_input_key_is_present(RG_KEY_OPTION);
     const rg_gui_option_t choices[] = {
         {1000, _("Save & Continue"), NULL, RG_DIALOG_FLAG_NORMAL, NULL},
         {2000, _("Save & Quit"),     NULL, RG_DIALOG_FLAG_NORMAL, NULL},
@@ -2284,7 +2998,7 @@ void rg_gui_game_menu(void)
         #ifdef RG_ENABLE_NETPLAY
         {5000, _("Netplay"),         NULL, RG_DIALOG_FLAG_NORMAL, NULL},
         #endif
-        {5500, _("Options"),         NULL, have_option_btn ? RG_DIALOG_FLAG_HIDDEN : RG_DIALOG_FLAG_NORMAL, NULL},
+        {5500, _("Options"),         NULL, RG_DIALOG_FLAG_NORMAL, NULL},
         {6000, _("About"),           NULL, RG_DIALOG_FLAG_NORMAL, NULL},
         {7000, _("Quit"),            NULL, RG_DIALOG_FLAG_NORMAL, NULL},
         RG_DIALOG_END
@@ -2293,7 +3007,7 @@ void rg_gui_game_menu(void)
 
     rg_audio_set_mute(true);
 
-    sel = rg_gui_dialog("Retro-Go", choices, 0);
+    sel = rg_gui_dialog("Astro-Go", choices, 0);
 
     if (sel == 3000)
     {

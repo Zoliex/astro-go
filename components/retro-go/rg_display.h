@@ -105,6 +105,17 @@ void rg_display_write_rect(int left, int top, int width, int height, int stride,
 void rg_display_clear_rect(int left, int top, int width, int height, uint16_t color_le);
 void rg_display_clear_except(int left, int top, int width, int height, uint16_t color_le);
 void rg_display_clear(uint16_t color_le);
+typedef enum
+{
+    RG_BATT_OSD_NONE = 0,
+    RG_BATT_OSD_CHARGING,
+    RG_BATT_OSD_LOW,
+    RG_BATT_OSD_CRITICAL,
+} rg_battery_osd_t;
+
+void rg_display_show_volume(int level);
+bool rg_display_volume_osd_needs_redraw(void);
+void rg_display_show_battery_osd(rg_battery_osd_t mode, int level);
 bool rg_display_sync(bool block);
 void rg_display_force_redraw(void);
 void rg_display_submit(const rg_surface_t *update, uint32_t flags);
@@ -121,6 +132,7 @@ display_filter_t rg_display_get_filter(void);
 void rg_display_set_rotation(display_rotation_t rotation);
 display_rotation_t rg_display_get_rotation(void);
 void rg_display_set_backlight(display_backlight_t percent);
+void rg_display_fade_backlight(int percent, int duration_ms);
 display_backlight_t rg_display_get_backlight(void);
 void rg_display_set_border(const char *filename);
 char *rg_display_get_border(void);

@@ -1,4 +1,4 @@
-#!/usr/bin/env python
+#!/usr/bin/env python3
 import argparse, hashlib, math, struct, time, zlib
 
 def readfile(filepath):

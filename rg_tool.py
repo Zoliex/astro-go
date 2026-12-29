@@ -11,31 +11,52 @@ import struct
 import time
 import zlib
 
-DEFAULT_TARGET = os.getenv("RG_TOOL_TARGET", "odroid-go")
+def _default_port():
+    if os.name == "nt":
+        return "COM3"
+    if sys.platform == "darwin":
+        return "/dev/cu.usbmodem101"
+    return "/dev/ttyACM0"
+
+DEFAULT_TARGET = os.getenv("RG_TOOL_TARGET", "astro-go")
 DEFAULT_BAUD = os.getenv("RG_TOOL_BAUD", "1152000")
-DEFAULT_PORT = os.getenv("RG_TOOL_PORT", "COM3")
+DEFAULT_PORT = os.getenv("RG_TOOL_PORT", _default_port())
 DEFAULT_APPS = os.getenv("RG_TOOL_APPS", "launcher retro-core prboom-go gwenesis fmsx")
-PROJECT_NAME = os.getenv("PROJECT_NAME", "Retro-Go")
+PROJECT_NAME = os.getenv("PROJECT_NAME", "Astro-Go")
 PROJECT_ICON = os.getenv("PROJECT_ICON", "assets/icon.raw")
 PROJECT_APPS = {
   # Project name  Type, SubType, Size
-  'launcher':     [0, 16, 1048576],
-  'retro-core':   [0, 16, 1048576],
-  'prboom-go':    [0, 16, 786432],
-  'gwenesis':     [0, 16, 1048576],
-  'fmsx':         [0, 16, 589824],
+  'launcher':     [0, 16, 1310720],  # 0x140000 (1.25 MB) -> offset 0x010000
+  'retro-core':   [0, 16, 1310720],  # 0x140000 (1.25 MB) -> offset 0x150000
+  'prboom-go':    [0, 16, 1048576],  # 0x100000 (1.00 MB) -> offset 0x290000
+  'gwenesis':     [0, 16, 1310720],  # 0x140000 (1.25 MB) -> offset 0x390000
+  'fmsx':         [0, 16, 917504],   # 0x0E0000 (896 KB)  -> offset 0x4D0000
 }
 # PROJECT_APPS = {}
 # for t in glob.glob("*/CMakeLists.txt"):
 #     name = os.path.basename(os.path.dirname(t))
 #     if name not in PROJECT_APPS:
 #         PROJECT_APPS[name] = [0, 0, 0]
-try:
-    PROJECT_VER = os.getenv("PROJECT_VER") or subprocess.check_output(
-        "git describe --tags --abbrev=5 --dirty --always", shell=True
-    ).decode().rstrip()
-except:
-    PROJECT_VER = "unknown"
+def _detect_project_ver():
+    env_ver = os.getenv("PROJECT_VER")
+    if env_ver:
+        return env_ver.strip()
+    if os.path.exists("VERSION"):
+        try:
+            with open("VERSION", "r", encoding="utf-8") as f:
+                ver = f.read().strip()
+                if ver:
+                    return ver
+        except OSError:
+            pass
+    try:
+        return subprocess.check_output(
+            "git describe --tags --abbrev=5 --dirty --always", shell=True
+        ).decode().rstrip()
+    except Exception:
+        return "unknown"
+
+PROJECT_VER = _detect_project_ver()
 FW_FORMAT = "none"
 
 TARGETS = []
@@ -47,25 +68,25 @@ IDF_PATH = os.getenv("IDF_PATH")
 if not IDF_PATH:
     exit("IDF_PATH is not defined. Are you running inside esp-idf environment?")
 
-if os.name == 'nt':
-    IDF_PY = os.path.join(IDF_PATH, "tools", "idf.py")
-    IDF_MONITOR_PY = os.path.join(IDF_PATH, "tools", "idf_monitor.py")
-    ESPTOOL_PY = os.path.join(IDF_PATH, "components", "esptool_py", "esptool", "esptool.py")
-    PARTTOOL_PY = os.path.join(IDF_PATH, "components", "partition_table", "parttool.py")
-    GEN_ESP32PART_PY = os.path.join(IDF_PATH, "components", "partition_table", "gen_esp32part.py")
-else:
-    IDF_PY = "idf.py"
-    IDF_MONITOR_PY = "idf_monitor.py"
-    ESPTOOL_PY = "esptool.py"
-    PARTTOOL_PY = "parttool.py"
-    GEN_ESP32PART_PY = "gen_esp32part.py"
+def _idf_tool(rel_parts, fallback):
+    candidate = os.path.join(IDF_PATH, *rel_parts)
+    if os.path.exists(candidate):
+        return candidate
+    return fallback
+
+IDF_PY = _idf_tool(("tools", "idf.py"), "idf.py")
+IDF_MONITOR_PY = _idf_tool(("tools", "idf_monitor.py"), "idf_monitor.py")
+ESPTOOL_PY = _idf_tool(("components", "esptool_py", "esptool", "esptool.py"), "esptool.py")
+PARTTOOL_PY = _idf_tool(("components", "partition_table", "parttool.py"), "parttool.py")
+GEN_ESP32PART_PY = _idf_tool(("components", "partition_table", "gen_esp32part.py"), "gen_esp32part.py")
+NVS_GEN_PY = _idf_tool(("components", "nvs_flash", "nvs_partition_generator", "nvs_partition_gen.py"), "nvs_partition_gen.py")
 MKFW_PY = os.path.join("tools", "mkfw.py")
 
 
 def run(cmd, cwd=None, check=True):
-    print(f"Running command: {' '.join(cmd)}")
-    if os.name == 'nt' and cmd[0].endswith(".py"):
-        return subprocess.run(["python", *cmd], shell=True, cwd=cwd, check=check)
+    print(f"Running command: {' '.join(str(c) for c in cmd)}")
+    if cmd and str(cmd[0]).endswith(".py") and (os.path.exists(cmd[0]) or os.name == "nt"):
+        return subprocess.run([sys.executable, *cmd], shell=False, cwd=cwd, check=check)
     return subprocess.run(cmd, shell=False, cwd=cwd, check=check)
 
 
@@ -150,6 +171,66 @@ def flash_image(image_file, port, baudrate=1152000):
     print("Done.\n")
 
 
+def validate_serial(val):
+    if val is None:
+        return None
+    s = val.strip()
+    if not re.match(r"^[A-Za-z0-9._-]{1,31}$", s):
+        raise ValueError("Format invalide (1-31 caractères : A-Z, a-z, 0-9, '.', '_', '-')")
+    return s
+
+
+def resolve_serial(cli_serial, required=False):
+    if cli_serial is not None:
+        return validate_serial(cli_serial)
+    if sys.stdin.isatty():
+        while True:
+            prompt = (
+                "Numéro de série à inscrire dans la carte (ex: AG-2026-0001) : "
+                if required
+                else "Numéro de série à inscrire dans la carte (ex: AG-2026-0001, Entrée pour conserver l'actuel) : "
+            )
+            raw = input(prompt).strip()
+            if not raw:
+                if required:
+                    print("Le numéro de série est obligatoire.")
+                    continue
+                return None
+            try:
+                return validate_serial(raw)
+            except ValueError as err:
+                print(err)
+    if required:
+        raise ValueError("Numéro de série requis (--serial <VALEUR>).")
+    return None
+
+
+def flash_serial(serial, port, baudrate=1152000):
+    os.putenv("ESPTOOL_CHIP", IDF_TARGET)
+    os.putenv("ESPTOOL_BAUD", str(baudrate))
+    os.putenv("ESPTOOL_PORT", port)
+    csv_path = "nvs_serial.csv"
+    bin_path = "nvs_serial.bin"
+    print(f"Writing device serial '{serial}' to NVS on {port}...")
+    try:
+        with open(csv_path, "w", encoding="utf-8", newline="\n") as f:
+            f.write("key,type,encoding,value\n")
+            f.write("astro,namespace,,\n")
+            f.write(f"serial,data,string,{serial}\n")
+        run([NVS_GEN_PY, "generate", csv_path, bin_path, "0x4000"])
+        if os.path.exists("partitions.bin"):
+            run([PARTTOOL_PY, "--partition-table-file", "partitions.bin", "write_partition", "--partition-name", "nvs", "--input", bin_path])
+        else:
+            run([ESPTOOL_PY, "write_flash", "0x9000", bin_path])
+    finally:
+        for p in (csv_path, bin_path):
+            try:
+                os.unlink(p)
+            except OSError:
+                pass
+    print("Done.\n")
+
+
 def monitor_app(app, port, baudrate=115200):
     print(f"Starting monitor for app {app} on port {port}")
     elf_file = os.path.join(os.getcwd(), app, "build", app + ".elf")
@@ -159,10 +240,10 @@ def monitor_app(app, port, baudrate=115200):
         run([IDF_MONITOR_PY, "--port", port, "-d", sys.argv[0]])
 
 
-parser = argparse.ArgumentParser(description="Retro-Go build tool")
+parser = argparse.ArgumentParser(description="Astro-Go build tool")
 parser.add_argument(
 # To do: Learn to use subcommands instead...
-    "command", choices=["build-fw", "build-img", "release", "build", "clean", "flash", "monitor", "run", "profile", "install"],
+    "command", choices=["build-fw", "build-img", "release", "build", "clean", "flash", "monitor", "run", "profile", "install", "set-serial"],
 )
 parser.add_argument(
     "apps", nargs="*", default="all", choices=["all"] + list(PROJECT_APPS.keys())
@@ -181,6 +262,9 @@ parser.add_argument(
 )
 parser.add_argument(
     "--fatsize", help="Add FAT storage partition of provided size (500K, 5M,...) to the built image."
+)
+parser.add_argument(
+    "--serial", help="Numéro de série à inscrire dans la partition NVS (ex: AG-2026-0001)"
 )
 args = parser.parse_args()
 
@@ -227,15 +311,26 @@ try:
     if command in ["install"]:
         print("=== Step: Flashing entire image to device ===\n")
         # Should probably show a warning here and ask for confirmation...
+        serial = resolve_serial(args.serial, required=False)
         img_file = ("%s_%s_%s.img" % (PROJECT_NAME, PROJECT_VER, args.target)).lower()
         flash_image(img_file, args.port, args.baud)
+        if serial:
+            flash_serial(serial, args.port, args.baud)
 
     if command in ["flash", "run", "profile"]:
         print("=== Step: Flashing ===\n")
+        serial = resolve_serial(args.serial, required=False) if command in ["flash", "run"] else None
         try: os.unlink("partitions.bin")
         except: pass
         for app in apps:
             flash_app(app, args.port, args.baud)
+        if serial:
+            flash_serial(serial, args.port, args.baud)
+
+    if command in ["set-serial"]:
+        print("=== Step: Programming Device Serial ===\n")
+        serial = resolve_serial(args.serial, required=True)
+        flash_serial(serial, args.port, args.baud)
 
     if command in ["monitor", "run", "profile"]:
         print("=== Step: Monitoring ===\n")

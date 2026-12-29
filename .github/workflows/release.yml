@@ -1,0 +1,65 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build & Publish Astro-Go Release
+    runs-on: ubuntu-latest
+    container:
+      image: espressif/idf:v5.3
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Determine release metadata
+        id: meta
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [[ "$TAG" == *-nightly* || "$TAG" == *-alpha* || "$TAG" == *-beta* || "$TAG" == *-rc* ]]; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+          NOTES_FILE="docs/RELEASE_NOTES_${TAG}.md"
+          if [[ -f "$NOTES_FILE" ]]; then
+            echo "notes_file=$NOTES_FILE" >> "$GITHUB_OUTPUT"
+          else
+            echo "notes_file=" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build Astro-Go firmware image
+        run: |
+          . /opt/esp/idf/export.sh
+          python3 rg_tool.py --target=astro-go build-img
+          sha256sum astro-go_*.img > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: astro-go-release-${{ github.ref_name }}
+          path: |
+            astro-go_*.img
+            SHA256SUMS.txt
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Astro-Go ${{ github.ref_name }}
+          prerelease: ${{ steps.meta.outputs.prerelease }}
+          body_path: ${{ steps.meta.outputs.notes_file }}
+          generate_release_notes: ${{ steps.meta.outputs.notes_file == '' }}
+          files: |
+            astro-go_*.img
+            SHA256SUMS.txt

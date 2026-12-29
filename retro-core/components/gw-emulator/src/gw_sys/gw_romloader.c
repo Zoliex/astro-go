@@ -333,11 +333,5 @@ bool gw_romloader()
 {
    printf("gw_romloader\n");
 
-   bool rom_status = gw_romloader_rom2ram();
-
-   //debug
-   if (!rom_status)
-      assert(false);
-
-   return rom_status;
+   return gw_romloader_rom2ram();
 }

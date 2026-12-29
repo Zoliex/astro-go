@@ -44,35 +44,401 @@ static inline void lcd_send_buffer(uint16_t *buffer, size_t length);
 #include "drivers/display/dummy.h"
 #endif
 
+static int64_t osd_volume_expire = 0;
+static int osd_volume_level = 0;
+static bool osd_volume_dirty = false;
+static bool osd_volume_visible = false;
+static bool osd_clear_redraw = false;
+static bool osd_vol_handled = false;
+
+static rg_battery_osd_t osd_batt_mode = RG_BATT_OSD_NONE;
+static int osd_batt_level = 0;
+static int64_t osd_batt_expire = 0; // non-zero only for transient CHARGING toast
+static bool osd_batt_visible = false;
+static bool osd_batt_handled = false;
+
+static inline uint16_t rgb565_le_to_be(uint16_t c)
+{
+    return (uint16_t)((c << 8) | (c >> 8));
+}
+
+void rg_display_show_volume(int level)
+{
+    osd_volume_level = RG_MIN(RG_MAX(level, 0), 100);
+    osd_volume_expire = rg_system_timer() + 1500000; // 1.5 s
+    osd_volume_dirty = true;
+    osd_clear_redraw = false;
+}
+
+bool rg_display_volume_osd_needs_redraw(void)
+{
+    if (osd_volume_dirty || osd_clear_redraw)
+        return true;
+    if (osd_volume_visible && rg_system_timer() >= osd_volume_expire)
+        return true;
+    return false;
+}
+
+void rg_display_show_battery_osd(rg_battery_osd_t mode, int level)
+{
+    if (level < 0) level = 0;
+    if (level > 100) level = 100;
+    osd_batt_mode = mode;
+    osd_batt_level = level;
+    osd_batt_expire = (mode == RG_BATT_OSD_CHARGING) ? (rg_system_timer() + 2500000) : 0;
+}
+
+static const uint8_t vol_font5x7[][5] = {
+    ['0' - ' '] = {0x3E, 0x51, 0x49, 0x45, 0x3E},
+    ['1' - ' '] = {0x00, 0x42, 0x7F, 0x40, 0x00},
+    ['2' - ' '] = {0x42, 0x61, 0x51, 0x49, 0x46},
+    ['3' - ' '] = {0x21, 0x41, 0x45, 0x4B, 0x31},
+    ['4' - ' '] = {0x18, 0x14, 0x12, 0x7F, 0x10},
+    ['5' - ' '] = {0x27, 0x45, 0x45, 0x45, 0x39},
+    ['6' - ' '] = {0x3C, 0x4A, 0x49, 0x49, 0x30},
+    ['7' - ' '] = {0x01, 0x71, 0x09, 0x05, 0x03},
+    ['8' - ' '] = {0x36, 0x49, 0x49, 0x49, 0x36},
+    ['9' - ' '] = {0x06, 0x49, 0x49, 0x29, 0x1E},
+    ['!' - ' '] = {0x00, 0x00, 0x5F, 0x00, 0x00},
+    ['%' - ' '] = {0x23, 0x13, 0x08, 0x64, 0x62},
+    ['M' - ' '] = {0x7F, 0x02, 0x0C, 0x02, 0x7F},
+    ['U' - ' '] = {0x3F, 0x40, 0x40, 0x40, 0x3F},
+    ['T' - ' '] = {0x01, 0x01, 0x7F, 0x01, 0x01},
+    ['E' - ' '] = {0x7F, 0x49, 0x49, 0x49, 0x41},
+    [' ' - ' '] = {0x00, 0x00, 0x00, 0x00, 0x00},
+};
+
+static void draw_volume_osd(int left, int top, int width, int height, int level)
+{
+    // Match active Astro-Go Cosmic dialog theme colors
+    const uint16_t c_bg = rgb565_le_to_be(rg_gui_get_theme_color("dialog", "background", 0x10A6)); // #101630
+    const uint16_t c_border = rgb565_le_to_be(rg_gui_get_theme_color("dialog", "border", 0x4E3F)); // #48C4F8
+    const uint16_t c_fg = rgb565_le_to_be(rg_gui_get_theme_color("dialog", "header", 0xFF09)); // #FCE04C
+    const uint16_t c_accent = rgb565_le_to_be(level == 0 ? C_RED : 0x4E3F);
+    const uint16_t c_track = rgb565_le_to_be(0x0863); // #080C1C
+
+    uint16_t *buf = lcd_get_buffer(width * height);
+    if (!buf)
+        return;
+
+    // Background fill + 1px border
+    for (int i = 0; i < width * height; ++i)
+        buf[i] = c_bg;
+    for (int x = 0; x < width; ++x)
+    {
+        buf[x] = c_border;
+        buf[(height - 1) * width + x] = c_border;
+    }
+    for (int y = 0; y < height; ++y)
+    {
+        buf[y * width] = c_border;
+        buf[y * width + (width - 1)] = c_border;
+    }
+
+    // Crisp 9x7 speaker icon at (5, 3)
+    const int ix = 5, iy = 3;
+    static const uint8_t spk_cone[4] = {0x1C, 0x1C, 0x3E, 0x7F};
+    for (int gx = 0; gx < 4; ++gx)
+    {
+        for (int gy = 0; gy < 7; ++gy)
+        {
+            if ((spk_cone[gx] >> gy) & 1)
+                buf[(iy + gy) * width + (ix + gx)] = c_fg;
+        }
+    }
+    if (level == 0)
+    {
+        // Mute cross
+        buf[(iy + 2) * width + (ix + 5)] = c_accent;
+        buf[(iy + 4) * width + (ix + 5)] = c_accent;
+        buf[(iy + 3) * width + (ix + 6)] = c_accent;
+        buf[(iy + 2) * width + (ix + 7)] = c_accent;
+        buf[(iy + 4) * width + (ix + 7)] = c_accent;
+    }
+    else
+    {
+        // Inner wave
+        buf[(iy + 2) * width + (ix + 5)] = c_accent;
+        buf[(iy + 3) * width + (ix + 5)] = c_accent;
+        buf[(iy + 4) * width + (ix + 5)] = c_accent;
+        if (level >= 50)
+        {
+            // Outer wave
+            buf[(iy + 1) * width + (ix + 7)] = c_accent;
+            buf[(iy + 2) * width + (ix + 8)] = c_accent;
+            buf[(iy + 3) * width + (ix + 8)] = c_accent;
+            buf[(iy + 4) * width + (ix + 8)] = c_accent;
+            buf[(iy + 5) * width + (ix + 7)] = c_accent;
+        }
+    }
+
+    // Right-aligned percentage or "MUTE" label
+    char text[8];
+    if (level == 0)
+        strcpy(text, "MUTE");
+    else
+        snprintf(text, sizeof(text), "%d%%", level);
+
+    int text_len = (int)strlen(text);
+    int text_width = text_len * 6 - 1;
+    int text_x = width - 5 - text_width;
+    int text_y = 3;
+
+    for (int c = 0; c < text_len; ++c)
+    {
+        int idx = (unsigned char)text[c] - ' ';
+        if (idx >= 0 && idx < (int)(sizeof(vol_font5x7) / sizeof(vol_font5x7[0])))
+        {
+            const uint8_t *glyph = vol_font5x7[idx];
+            for (int gx = 0; gx < 5; ++gx)
+            {
+                uint8_t col = glyph[gx];
+                for (int gy = 0; gy < 7; ++gy)
+                {
+                    if ((col >> gy) & 1)
+                    {
+                        int px = text_x + c * 6 + gx;
+                        int py = text_y + gy;
+                        if (px >= 0 && px < width && py >= 0 && py < height)
+                            buf[py * width + px] = (level == 0) ? c_accent : c_fg;
+                    }
+                }
+            }
+        }
+    }
+
+    // Progress bar with 1px theme border (y=12..16, x=4..55 -> inner 50px)
+    const int bx1 = 4, bx2 = width - 5, by1 = 12, by2 = 16;
+    for (int x = bx1; x <= bx2; ++x)
+    {
+        buf[by1 * width + x] = c_border;
+        buf[by2 * width + x] = c_border;
+    }
+    for (int y = by1; y <= by2; ++y)
+    {
+        buf[y * width + bx1] = c_border;
+        buf[y * width + bx2] = c_border;
+    }
+    const int bar_w = (bx2 - bx1) - 1;
+    const int fill_w = (level * bar_w + 50) / 100;
+    for (int y = by1 + 1; y < by2; ++y)
+    {
+        for (int x = 0; x < bar_w; ++x)
+            buf[y * width + (bx1 + 1 + x)] = (x < fill_w) ? c_accent : c_track;
+    }
+
+    lcd_set_window(left + display.screen.margins.left, top + display.screen.margins.top, width, height);
+    lcd_send_buffer(buf, width * height);
+}
+
+static void draw_battery_osd(int left, int top, int width, int height, rg_battery_osd_t mode, int level)
+{
+    const bool charging = (mode == RG_BATT_OSD_CHARGING);
+    const bool critical = (mode == RG_BATT_OSD_CRITICAL);
+
+    const uint16_t c_bg     = rgb565_le_to_be(rg_gui_get_theme_color("dialog", "background", 0x10A6));
+    const uint16_t c_border = rgb565_le_to_be(charging ? 0x4E3F : C_RED);
+    const uint16_t c_fill   = rgb565_le_to_be(charging ? 0x26AF : C_RED); // emerald / red
+    const uint16_t c_empty  = rgb565_le_to_be(C_BLACK);
+    const uint16_t c_gold   = rgb565_le_to_be(0xFF09);
+    const uint16_t c_text   = rgb565_le_to_be(charging ? 0x4E3F : C_RED);
+
+    uint16_t *buf = lcd_get_buffer(width * height);
+    if (!buf)
+        return;
+
+    // Background + 1px border
+    for (int i = 0; i < width * height; ++i)
+        buf[i] = c_bg;
+    for (int x = 0; x < width; ++x)
+    {
+        buf[x] = c_border;
+        buf[(height - 1) * width + x] = c_border;
+    }
+    for (int y = 0; y < height; ++y)
+    {
+        buf[y * width] = c_border;
+        buf[y * width + (width - 1)] = c_border;
+    }
+
+    // Battery icon 18x9 at (5, 4) -> 16x9 body + 2x5 positive tab
+    const int ix = 5, iy = 4, body_w = 16, bh = 9, inner_w = 14;
+    for (int x = 0; x < body_w; ++x)
+    {
+        buf[iy * width + (ix + x)] = c_border;
+        buf[(iy + bh - 1) * width + (ix + x)] = c_border;
+    }
+    for (int y = 0; y < bh; ++y)
+    {
+        buf[(iy + y) * width + ix] = c_border;
+        buf[(iy + y) * width + (ix + body_w - 1)] = c_border;
+    }
+    for (int y = 2; y < bh - 2; ++y)
+    {
+        buf[(iy + y) * width + (ix + body_w)] = c_border;
+        buf[(iy + y) * width + (ix + body_w + 1)] = c_border;
+    }
+    int fill_w = (level * inner_w + 50) / 100;
+    if (level > 0 && fill_w < 1) fill_w = 1;
+    if (fill_w > inner_w) fill_w = inner_w;
+    for (int y = 1; y < bh - 1; ++y)
+    {
+        for (int x = 0; x < inner_w; ++x)
+            buf[(iy + y) * width + (ix + 1 + x)] = (x < fill_w) ? c_fill : c_empty;
+    }
+    if (charging)
+    {
+        static const uint8_t bolt_fg[7] = {
+            0b0001100,
+            0b0011000,
+            0b0110000,
+            0b1111110,
+            0b0001100,
+            0b0011000,
+            0b0110000,
+        };
+        int bx = ix + 1 + (inner_w - 7) / 2;
+        int by = iy + 1 + (bh - 2 - 7) / 2;
+        for (int ry = 0; ry < 7; ++ry)
+        {
+            uint8_t row = bolt_fg[ry];
+            uint8_t halo = (uint8_t)(((row << 1) | (row >> 1)) & ~row & 0x7F);
+            for (int rx = 0; rx < 7; ++rx)
+            {
+                if ((row >> (6 - rx)) & 1)
+                    buf[(by + ry) * width + (bx + rx)] = c_gold;
+                else if ((halo >> (6 - rx)) & 1)
+                    buf[(by + ry) * width + (bx + rx)] = c_empty;
+            }
+        }
+    }
+
+    // Right-aligned 5x7 text centered in height=18 (y=5..11)
+    if (level < 0) level = 0;
+    if (level > 100) level = 100;
+    char text[16];
+    if (critical)
+        snprintf(text, sizeof(text), "!%d%%", level);
+    else
+        snprintf(text, sizeof(text), "%d%%", level);
+
+    int text_len = (int)strlen(text);
+    int text_width = text_len * 6 - 1;
+    int text_x = width - 4 - text_width;
+    int text_y = 5;
+
+    for (int c = 0; c < text_len; ++c)
+    {
+        int idx = (unsigned char)text[c] - ' ';
+        if (idx >= 0 && idx < (int)(sizeof(vol_font5x7) / sizeof(vol_font5x7[0])))
+        {
+            const uint8_t *glyph = vol_font5x7[idx];
+            uint16_t col_fg = (text[c] == '!') ? c_gold : c_text;
+            for (int gx = 0; gx < 5; ++gx)
+            {
+                uint8_t col = glyph[gx];
+                for (int gy = 0; gy < 7; ++gy)
+                {
+                    if ((col >> gy) & 1)
+                    {
+                        int px = text_x + c * 6 + gx;
+                        int py = text_y + gy;
+                        if (px >= 0 && px < width && py >= 0 && py < height)
+                            buf[py * width + px] = col_fg;
+                    }
+                }
+            }
+        }
+    }
+
+    lcd_set_window(left + display.screen.margins.left, top + display.screen.margins.top, width, height);
+    lcd_send_buffer(buf, width * height);
+}
+
 static int draw_on_screen_display(int region_start, int region_end)
 {
     static unsigned int area_dirty = 0;
     rg_margins_t margins = rg_gui_get_safe_area();
-    int left = display.screen.width - margins.right - 28;
-    int top = margins.top + 4;
-    int border = 3;
-    int width = 20;
-    int height = 14;
+    int64_t now = rg_system_timer();
 
-    if (region_end < top + height)
-        return top + height;
+    // Battery OSD (top right, 60x18 = 1080 px <= LCD_BUFFER_LENGTH 1280)
+    int bat_width = 60;
+    int bat_height = 18;
+    int bat_left = display.screen.width - margins.right - bat_width - 4;
+    int bat_top = margins.top + 4;
 
-    // Low battery indicator
-    if (rg_system_get_indicator(RG_INDICATOR_POWER_LOW) && ((counters.totalFrames / 20) & 1))
+    // Volume OSD (bottom right, 60x20 = 1200 px <= LCD_BUFFER_LENGTH 1280)
+    int vol_width = 60;
+    int vol_height = 20;
+    int vol_left = display.screen.width - margins.right - vol_width - 4;
+    int vol_top = display.screen.height - margins.bottom - vol_height - 4;
+
+    if (region_end >= bat_top + bat_height && !osd_batt_handled)
     {
-        rg_display_clear_rect(left, top, width, height, C_RED); // Main body
-        rg_display_clear_rect(left + width, top + height / 4, border, height / 2, C_RED); // The tab
-        rg_display_clear_rect(left + border, top + border, width - border * 2, height - border * 2, C_BLACK); // The fill
-        // memset(&screen_line_checksum[top], 0, sizeof(uint32_t) * height);
-        area_dirty |= (1 << RG_INDICATOR_POWER_LOW);
+        bool bat_should_draw = false;
+        if (osd_batt_mode == RG_BATT_OSD_CHARGING)
+        {
+            if (now < osd_batt_expire)
+                bat_should_draw = true;
+            else
+                osd_batt_mode = RG_BATT_OSD_NONE;
+        }
+        else if (osd_batt_mode == RG_BATT_OSD_CRITICAL)
+        {
+            bat_should_draw = ((now / 350000) & 1) == 0;
+        }
+        else if (osd_batt_mode == RG_BATT_OSD_LOW)
+        {
+            bat_should_draw = ((now / 900000) & 1) == 0;
+        }
+
+        if (bat_should_draw)
+        {
+            draw_battery_osd(bat_left, bat_top, bat_width, bat_height, osd_batt_mode, osd_batt_level);
+            osd_batt_visible = true;
+        }
+        else if (osd_batt_visible)
+        {
+            if (display.viewport.width < display.screen.width || display.viewport.height < display.screen.height)
+                rg_display_clear_rect(bat_left, bat_top, bat_width, bat_height, C_BLACK);
+            memset(&screen_line_checksum[bat_top], 0, sizeof(uint32_t) * bat_height);
+            osd_batt_visible = false;
+        }
+        osd_batt_handled = true;
     }
-    else if (area_dirty)
+
+    bool vol_active = osd_volume_dirty || (now < osd_volume_expire);
+    bool vol_need_clear = (area_dirty & 0x80) != 0;
+
+    if ((vol_active || vol_need_clear || osd_clear_redraw) && region_end < vol_top + vol_height)
+        return vol_top + vol_height;
+
+    if (region_end >= vol_top + vol_height)
     {
-        if (display.viewport.width < display.screen.width || display.viewport.height < display.screen.height)
-            rg_display_clear_rect(left, top, width + border, height, C_BLACK);
-        memset(&screen_line_checksum[top], 0, sizeof(uint32_t) * height);
-        area_dirty = 0;
+        if (vol_active)
+        {
+            draw_volume_osd(vol_left, vol_top, vol_width, vol_height, osd_volume_level);
+            area_dirty |= 0x80;
+            osd_volume_visible = true;
+            osd_volume_dirty = false;
+            osd_vol_handled = true;
+        }
+        else if (vol_need_clear)
+        {
+            if (display.viewport.width < display.screen.width || display.viewport.height < display.screen.height)
+                rg_display_clear_rect(vol_left, vol_top, vol_width, vol_height, C_BLACK);
+            memset(&screen_line_checksum[vol_top], 0, sizeof(uint32_t) * vol_height);
+            area_dirty &= ~0x80;
+            osd_volume_visible = false;
+            osd_clear_redraw = true;
+            osd_vol_handled = true;
+        }
+        else if (osd_clear_redraw)
+        {
+            osd_clear_redraw = false;
+        }
     }
+
     return 0;
 }
 
@@ -134,6 +500,8 @@ static inline void write_update(const rg_surface_t *update)
     int lines_updated = 0;
     int window_top = -1;
     int osd_next_call = 20;
+    osd_vol_handled = false;
+    osd_batt_handled = false;
 
     for (int y = 0; y < draw_height;)
     {
@@ -367,7 +735,9 @@ static void display_task(void *arg)
         }
 
         write_update(msg.dataPtr);
-        // draw_on_screen_display(0, display.screen.height);
+        if ((!osd_batt_handled && (osd_batt_mode != RG_BATT_OSD_NONE || osd_batt_visible)) ||
+            (!osd_vol_handled && (osd_volume_dirty || osd_volume_visible || osd_clear_redraw || rg_system_timer() < osd_volume_expire)))
+            draw_on_screen_display(0, display.screen.height);
         rg_task_receive(&msg);
 
         lcd_sync();
@@ -457,6 +827,17 @@ void rg_display_set_backlight(display_backlight_t percent)
     config.backlight = RG_MIN(RG_MAX(percent, RG_DISPLAY_BACKLIGHT_MIN), RG_DISPLAY_BACKLIGHT_MAX);
     rg_settings_set_number(NS_GLOBAL, SETTING_BACKLIGHT, config.backlight);
     lcd_set_backlight(config.backlight);
+}
+
+void rg_display_fade_backlight(int percent, int duration_ms)
+{
+    int clamped = RG_MIN(RG_MAX(percent, 0), RG_DISPLAY_BACKLIGHT_MAX);
+#if RG_SCREEN_DRIVER == 0 || RG_SCREEN_DRIVER == 1
+    lcd_fade_backlight((float)clamped, duration_ms);
+#else
+    (void)duration_ms;
+    lcd_set_backlight((float)clamped);
+#endif
 }
 
 display_backlight_t rg_display_get_backlight(void)
@@ -645,7 +1026,8 @@ void rg_display_init(void)
     lcd_init();
     rg_display_clear(C_BLACK);
     rg_task_delay(80); // Wait for the screen be cleared before turning on the backlight (40ms doesn't seem to be enough...)
-    lcd_set_backlight(config.backlight);
+    int fade_ms = rg_system_get_app()->isColdBoot ? 900 : 180;
+    rg_display_fade_backlight(config.backlight, fade_ms);
     display_task_queue = rg_task_create("rg_display", &display_task, NULL, 4 * 1024, RG_TASK_PRIORITY_6, 1);
     if (config.border_file)
         load_border_file(config.border_file);

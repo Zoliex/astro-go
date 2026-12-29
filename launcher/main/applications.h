@@ -49,7 +49,10 @@ typedef struct retro_app_s
 typedef struct tab_s tab_t;
 
 void applications_init(void);
+void applications_refresh_empty_flags(void);
+void application_launch_or_menu(retro_file_t *file);
 void application_show_file_menu(retro_file_t *file, bool simplified);
 bool application_get_file_crc32(retro_file_t *file);
+bool application_get_file_crc32_quiet(retro_file_t *file, bool allow_disk_scan);
 bool application_path_to_file(const char *path, retro_file_t *out_file);
 void crc_cache_prebuild(void);

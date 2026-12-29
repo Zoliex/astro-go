@@ -11,6 +11,15 @@
 
 #include <driver/gpio.h>
 #include <driver/i2s.h>
+#include <math.h>
+
+#ifndef RG_AUDIO_MAX_VOLUME
+#define RG_AUDIO_MAX_VOLUME 100
+#endif
+
+#ifndef RG_AUDIO_VOL_DB_RANGE
+#define RG_AUDIO_VOL_DB_RANGE 36
+#endif
 
 #ifdef RG_GPIO_SND_AMP_ENABLE_INVERT
 #define MUTE_ENABLE 1
@@ -30,6 +39,7 @@ static struct {
     const char *last_error;
     int device;
     int volume;
+    float gain;
     bool muted;
 } state;
 
@@ -129,7 +139,7 @@ static bool driver_deinit(void)
 
 static bool driver_submit(const rg_audio_frame_t *frames, size_t count)
 {
-    float volume = state.muted ? 0.f : (state.volume * 0.01f);
+    float volume = state.muted ? 0.f : state.gain;
     bool use_internal_dac = state.device == 0;
     rg_audio_frame_t buffer[DMA_BUFFER_LEN];
     size_t pos = 0;
@@ -199,7 +209,19 @@ static bool driver_set_mute(bool mute)
 
 static bool driver_set_volume(int volume)
 {
-    state.volume = volume;
+    state.volume = RG_MIN(RG_MAX(volume, 0), 100);
+    float max_gain = RG_MIN(RG_MAX(RG_AUDIO_MAX_VOLUME, 0), 100) * 0.01f;
+    if (state.volume <= 0 || max_gain <= 0.f)
+    {
+        state.gain = 0.f;
+    }
+    else
+    {
+        float u = (float)state.volume * 0.01f;
+        float db_range = (float)RG_AUDIO_VOL_DB_RANGE;
+        // Perceptual dB curve: every +5% step yields a uniform dB increase
+        state.gain = max_gain * powf(10.f, -(db_range / 20.f) * (1.f - u));
+    }
     return true;
 }
 

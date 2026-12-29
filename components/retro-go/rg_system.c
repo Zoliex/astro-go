@@ -18,7 +18,13 @@
 #include <esp_system.h>
 #include <esp_timer.h>
 #include <esp_sleep.h>
+#include <esp_mac.h>
+#include <nvs.h>
+#include <nvs_flash.h>
 #include <driver/gpio.h>
+#if CONFIG_IDF_TARGET_ESP32S3
+#include <soc/usb_serial_jtag_struct.h>
+#endif
 #else
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_mutex.h>
@@ -87,6 +93,76 @@ static RTC_NOINIT_ATTR panic_trace_t panicTrace;
 static RTC_NOINIT_ATTR time_t rtcValue;
 static bool panicTraceCleared = false;
 static bool exitCalled = false;
+static volatile bool usb_msc_active = false;
+static bool usb_data_connected = false;
+static bool usb_sof_initialized = false;
+static char device_serial[48] = "";
+
+static void load_device_serial(void)
+{
+#ifdef ESP_PLATFORM
+    char esp_sn[13] = "";
+    uint8_t mac[6] = {0};
+    if (esp_efuse_mac_get_default(mac) == ESP_OK)
+    {
+        snprintf(esp_sn, sizeof(esp_sn), "%02X%02X%02X%02X%02X%02X",
+                 mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+    }
+
+    char nvs_id[32] = "";
+    esp_err_t ret = nvs_flash_init();
+    if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND)
+    {
+        if (nvs_flash_erase() == ESP_OK)
+            ret = nvs_flash_init();
+    }
+    if (ret == ESP_OK)
+    {
+        nvs_handle_t h;
+        if (nvs_open("astro", NVS_READONLY, &h) == ESP_OK)
+        {
+            size_t len = sizeof(nvs_id);
+            if (nvs_get_str(h, "serial", nvs_id, &len) != ESP_OK)
+                nvs_id[0] = '\0';
+            nvs_close(h);
+        }
+    }
+
+    if (nvs_id[0] && esp_sn[0])
+    {
+        size_t id_len = strlen(nvs_id);
+        size_t sn_len = strlen(esp_sn);
+        if (id_len > sn_len + 1 && nvs_id[id_len - sn_len - 1] == '-' &&
+            strcasecmp(nvs_id + id_len - sn_len, esp_sn) == 0)
+        {
+            snprintf(device_serial, sizeof(device_serial), "%s", nvs_id);
+        }
+        else
+        {
+            snprintf(device_serial, sizeof(device_serial), "%s-%s", nvs_id, esp_sn);
+        }
+    }
+    else if (nvs_id[0])
+    {
+        snprintf(device_serial, sizeof(device_serial), "%s", nvs_id);
+    }
+    else if (esp_sn[0])
+    {
+        snprintf(device_serial, sizeof(device_serial), "%s", esp_sn);
+    }
+    else
+    {
+        device_serial[0] = '\0';
+    }
+#endif
+}
+
+const char *rg_system_get_serial(void)
+{
+    return device_serial;
+}
+static uint32_t usb_last_sof = 0;
+static int64_t usb_last_sof_change_us = 0;
 static int overclockLevel, overclockMhz;
 static uint32_t indicators;
 static rg_color_t ledColor = -1;
@@ -243,6 +319,39 @@ static void update_indicators(bool reset_animation)
         rg_system_set_led_color(newColor);
 }
 
+static void update_usb_data_state(void)
+{
+    if (usb_msc_active)
+    {
+        usb_data_connected = true;
+        return;
+    }
+#if defined(ESP_PLATFORM) && CONFIG_IDF_TARGET_ESP32S3
+    static portMUX_TYPE usb_sof_mux = portMUX_INITIALIZER_UNLOCKED;
+    int64_t now = rg_system_timer();
+    portENTER_CRITICAL(&usb_sof_mux);
+    uint32_t sof = USB_SERIAL_JTAG.fram_num.sof_frame_index;
+    if (!usb_sof_initialized)
+    {
+        usb_sof_initialized = true;
+        usb_last_sof = sof;
+        usb_last_sof_change_us = 0;
+        usb_data_connected = false;
+    }
+    else if (sof != usb_last_sof)
+    {
+        usb_last_sof = sof;
+        usb_last_sof_change_us = now;
+        usb_data_connected = true;
+    }
+    else if (usb_last_sof_change_us > 0 && (now - usb_last_sof_change_us) > 250000)
+    {
+        usb_data_connected = false;
+    }
+    portEXIT_CRITICAL(&usb_sof_mux);
+#endif
+}
+
 static void system_monitor_task(void *arg)
 {
     int64_t nextLoopTime = 0;
@@ -256,10 +365,58 @@ static void system_monitor_task(void *arg)
         rtcValue = time(NULL);
 
         update_statistics();
+        update_usb_data_state();
 
+        static bool batt_init = false;
+        static bool prev_charging = false, prev_low = false, prev_crit = false;
         rg_battery_t battery = rg_input_read_battery();
-        rg_system_set_indicator(RG_INDICATOR_POWER_LOW, (battery.present && battery.level <= 2.f));
+        bool in_launcher = (app.name && strcmp(app.name, RG_APP_LAUNCHER) == 0);
+        bool is_charging = battery.present && battery.charging;
+        bool is_crit = battery.present && !battery.charging &&
+                       (battery.critical_alert || battery.level <= 5.f);
+        bool is_low = battery.present && !battery.charging &&
+                      (is_crit || battery.low_alert || battery.level <= 10.f);
+        int pct = (int)(battery.level + 0.5f);
+
+        if (!batt_init && battery.present)
+        {
+            prev_charging = is_charging;
+            prev_low = is_low;
+            prev_crit = is_crit;
+            batt_init = true;
+        }
+
+        rg_system_set_indicator(RG_INDICATOR_POWER_LOW, is_low);
         update_indicators(false);
+
+        if (is_crit && !prev_crit)
+            rg_haptic_play_effect(RG_HAPTIC_EFFECT_DOUBLE_CLICK);
+        else if (is_low && !prev_low)
+            rg_haptic_play_effect(RG_HAPTIC_EFFECT_BUMP);
+        else if (is_charging && !prev_charging)
+            rg_haptic_play_effect(RG_HAPTIC_EFFECT_CLICK_STRONG);
+
+        if (!in_launcher)
+        {
+            if (is_crit)
+                rg_display_show_battery_osd(RG_BATT_OSD_CRITICAL, pct);
+            else if (is_low)
+                rg_display_show_battery_osd(RG_BATT_OSD_LOW, pct);
+            else if (is_charging && !prev_charging)
+                rg_display_show_battery_osd(RG_BATT_OSD_CHARGING, pct);
+            else if (!is_charging)
+                rg_display_show_battery_osd(RG_BATT_OSD_NONE, pct);
+        }
+
+        prev_charging = is_charging;
+        prev_low = is_low;
+        prev_crit = is_crit;
+
+        if (!exitCalled && battery.present && !battery.charging && battery.shutdown_pending)
+        {
+            RG_LOGW("Critical battery shutdown requested by STM32!");
+            rg_system_shutdown();
+        }
 
         // Try to avoid complex conversions that could allocate, prefer rounding/ceiling if necessary.
         rg_system_log(RG_LOG_DEBUG, NULL, "STACK:%d, HEAP:%d+%d (%d+%d), BUSY:%d%%, FPS:%d (S:%d R:%d+%d), BATT:%d",
@@ -362,16 +519,25 @@ static void platform_init(void)
     // Setup all SPI CS lines here in case we have a shared bus. A floating device could cause
     // problems during the initialization of the first peripherals...
     #if defined(RG_SCREEN_HOST) && defined(RG_GPIO_LCD_CS)
-        gpio_set_direction(RG_GPIO_LCD_CS, GPIO_MODE_OUTPUT);
-        gpio_set_level(RG_GPIO_LCD_CS, 1);
+        if (RG_GPIO_LCD_CS != GPIO_NUM_NC)
+        {
+            gpio_set_direction(RG_GPIO_LCD_CS, GPIO_MODE_OUTPUT);
+            gpio_set_level(RG_GPIO_LCD_CS, 1);
+        }
     #endif
     #if defined(RG_STORAGE_SDSPI_HOST) && defined(RG_GPIO_SDSPI_CS)
-        gpio_set_direction(RG_GPIO_SDSPI_CS, GPIO_MODE_OUTPUT);
-        gpio_set_level(RG_GPIO_SDSPI_CS, 1);
+        if (RG_GPIO_SDSPI_CS != GPIO_NUM_NC)
+        {
+            gpio_set_direction(RG_GPIO_SDSPI_CS, GPIO_MODE_OUTPUT);
+            gpio_set_level(RG_GPIO_SDSPI_CS, 1);
+        }
     #endif
     #ifdef RG_GPIO_LED
-        gpio_set_direction(RG_GPIO_LED, GPIO_MODE_OUTPUT);
-        gpio_set_level(RG_GPIO_LED, 0);
+        if (RG_GPIO_LED != GPIO_NUM_NC)
+        {
+            gpio_set_direction(RG_GPIO_LED, GPIO_MODE_OUTPUT);
+            gpio_set_level(RG_GPIO_LED, 0);
+        }
     #endif
 #elif defined(RG_TARGET_SDL2)
     freopen("stdout.txt", "w", stdout);
@@ -437,6 +603,7 @@ rg_app_t *rg_system_init(int sampleRate, const rg_handlers_t *handlers, void *_u
 
     // Do this very early, may be needed to enable serial console
     platform_init();
+    load_device_serial();
 
 #if defined(ESP_PLATFORM)
     esp_reset_reason_t r_reason = esp_reset_reason();
@@ -450,11 +617,14 @@ rg_app_t *rg_system_init(int sampleRate, const rg_handlers_t *handlers, void *_u
 
     printf("\n========================================================\n");
     printf("%s %s (%s)\n", app.name, app.version, app.buildDate);
-    printf(" built for: %s. type: %s\n", RG_TARGET_NAME, app.isRelease ? "release" : "dev");
+    printf(" built for: %s. type: %s. serial: %s\n", RG_TARGET_NAME, app.isRelease ? "release" : "dev",
+           device_serial[0] ? device_serial : "UNSET");
     printf("========================================================\n\n");
 
-#ifdef RG_I2C_GPIO_DRIVER
+#if defined(RG_I2C_GPIO_DRIVER) || (defined(RG_BATTERY_DRIVER) && RG_BATTERY_DRIVER == 3) || (defined(RG_HAPTIC_DRIVER) && RG_HAPTIC_DRIVER)
     rg_i2c_init();
+#endif
+#ifdef RG_I2C_GPIO_DRIVER
     rg_i2c_gpio_init();
 #endif
 
@@ -506,8 +676,10 @@ rg_app_t *rg_system_init(int sampleRate, const rg_handlers_t *handlers, void *_u
     app.saveSlot = (app.bootFlags & RG_BOOT_SLOT_MASK) >> 4;
     app.romPath = app.bootArgs ?: ""; // For whatever reason some of our code isn't NULL-aware, sigh..
 
-    rg_gui_draw_hourglass();
+    if (!app.isColdBoot)
+        rg_gui_draw_hourglass();
     rg_audio_init(sampleRate);
+    rg_haptic_init();
 
     rg_system_set_timezone(rg_settings_get_string(NS_GLOBAL, SETTING_TIMEZONE, "EST+5"));
     rg_system_load_time();
@@ -832,6 +1004,7 @@ int rg_system_get_tick_rate(void)
 
 void rg_system_tick(int busyTime)
 {
+    update_usb_data_state();
     statistics.lastTick = rg_system_timer();
     statistics.busyTime += busyTime;
     statistics.ticks++;
@@ -855,17 +1028,24 @@ void rg_system_event(int event, void *arg)
         app.handlers.event(event, arg);
 }
 
-static void shutdown_cleanup(void)
+static void shutdown_cleanup(bool power_off)
 {
     exitCalled = true;
     rg_display_clear(C_BLACK);                // Let the user know that something is happening
     rg_gui_draw_hourglass();                  // ...
     rg_system_event(RG_EVENT_SHUTDOWN, NULL); // Allow apps to save their state if they want
     rg_audio_deinit();                        // Disable sound ASAP to avoid audio garbage
+    rg_haptic_deinit();                       // Stop haptic motor before I2C teardown
     // rg_system_save_time();                    // RTC might save to storage, do it before
     rg_storage_deinit();                      // Unmount storage
-    rg_input_wait_for_key(RG_KEY_ALL, 0, -1); // Wait for all keys to be released (boot is sensitive to GPIO0,32,33)
+    rg_input_wait_for_key(RG_KEY_ALL, 0, power_off ? 300 : -1); // Wait for keys (bounded on power-off)
     rg_input_deinit();                        // Now we can shutdown input
+#if defined(RG_BATTERY_DRIVER) && RG_BATTERY_DRIVER == 3 && defined(RG_STM32_REG_CONTROL)
+    if (power_off)
+    {
+        rg_i2c_write_byte(RG_STM32_I2C_ADDR, RG_STM32_REG_CONTROL, RG_STM32_CMD_POWER_OFF);
+    }
+#endif
     rg_i2c_deinit();                          // Must be after input, sound, and rtc
     rg_display_deinit();                      // Do this very last to reduce flicker time
 }
@@ -873,7 +1053,7 @@ static void shutdown_cleanup(void)
 void rg_system_shutdown(void)
 {
     RG_LOGW("Halting system!");
-    shutdown_cleanup();
+    shutdown_cleanup(true);
 #ifdef ESP_PLATFORM
     vTaskSuspendAll();
     while (1)
@@ -886,7 +1066,7 @@ void rg_system_shutdown(void)
 void rg_system_sleep(void)
 {
     RG_LOGW("Going to sleep!");
-    shutdown_cleanup();
+    shutdown_cleanup(false);
     rg_task_delay(1000);
 #ifdef ESP_PLATFORM
     esp_deep_sleep_start();
@@ -898,7 +1078,7 @@ void rg_system_sleep(void)
 void rg_system_restart(void)
 {
     RG_LOGW("Restarting system!");
-    shutdown_cleanup();
+    shutdown_cleanup(false);
 #ifdef ESP_PLATFORM
     esp_restart();
 #else
@@ -1071,6 +1251,39 @@ void rg_system_set_indicator_mask(rg_indicator_t indicator, bool on)
 bool rg_system_get_indicator_mask(rg_indicator_t indicator)
 {
     return app.indicatorsMask & (1 << indicator);
+}
+
+bool rg_system_usb_data_connected(void)
+{
+    update_usb_data_state();
+    return usb_data_connected;
+}
+
+void rg_system_set_usb_msc_active(bool active)
+{
+    usb_msc_active = active;
+    if (!active)
+    {
+        // Reset SOF tracking so we re-sample freshly after restoring USB_SERIAL_JTAG PHY
+        usb_sof_initialized = false;
+        usb_last_sof_change_us = 0;
+    }
+    else
+    {
+        usb_data_connected = true;
+    }
+}
+
+static volatile rg_bt_state_t s_bt_state = RG_BT_OFF;
+
+void rg_system_set_bt_state(rg_bt_state_t state)
+{
+    s_bt_state = state;
+}
+
+rg_bt_state_t rg_system_get_bt_state(void)
+{
+    return s_bt_state;
 }
 
 bool rg_system_set_led_color(rg_color_t color)

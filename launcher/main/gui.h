@@ -19,6 +19,7 @@ typedef enum {
 
 typedef enum {
     TAB_ACTION,
+    TAB_OPTIONS,
     TAB_BACK,
     TAB_SCROLL,
     TAB_INIT,
@@ -105,6 +106,7 @@ typedef struct tab_s {
     } status[2];
     bool initialized;
     bool enabled;
+    bool empty;
     void *arg;
     const char *navpath;
     listbox_t listbox;
@@ -135,6 +137,9 @@ typedef struct {
     uint32_t joystick;
     bool http_lock; // FIXME: should be a mutex...
     bool low_memory_mode;
+    bool hide_empty_home;
+    bool hide_empty_lists;
+    char search_query[32];
     rg_surface_t *surface;
 } retro_gui_t;
 
@@ -142,9 +147,14 @@ extern retro_gui_t gui;
 extern const binfile_t *builtin_images[];
 
 tab_t *gui_add_tab(const char *name, const char *desc, void *arg, void *event_handler);
+#define GUI_GRID_COLS 3
+
 tab_t *gui_get_tab(int index);
 tab_t *gui_get_current_tab(void);
 tab_t *gui_set_current_tab(int index);
+tab_t *gui_move_tab_grid(int delta_vis);
+bool gui_is_tab_visible_home(const tab_t *tab);
+const char *gui_get_theme_label(int index);
 void gui_set_status(tab_t *tab, const char *left, const char *right);
 void gui_init_tab(tab_t *tab);
 void gui_deinit_tab(tab_t *tab);
@@ -162,8 +172,15 @@ void gui_update_theme(void);
 void gui_save_config(void);
 void gui_event(gui_event_t event, tab_t *tab);
 void gui_redraw(void);
+void gui_animate_home_wheel(int dir);
 void gui_set_preview(tab_t *tab, rg_image_t *preview);
 void gui_load_preview(tab_t *tab);
+void gui_clear_cover_cache(void);
+bool gui_prefetch_carousel(tab_t *tab, int step);
+void gui_search_clear(tab_t *tab);
+void gui_search_apply(tab_t *tab, const char *query);
+bool gui_search_prompt(tab_t *tab);
+void gui_scroll_view(tab_t *tab, scroll_whence_t mode, int arg);
 void gui_draw_background(tab_t *tab, int shade);
 void gui_draw_header(tab_t *tab, int offset);
 void gui_draw_status(tab_t *tab);

@@ -1,4 +1,5 @@
 cmake_minimum_required(VERSION 3.5)
-set(COMPONENTS "main retro-go wifi esp_http_server")
+set(COMPONENTS "main retro-go bt espressif__esp_tinyusb usb")
+set(RG_ENABLE_NETWORKING 0 CACHE STRING "Disable Wi-Fi in launcher" FORCE)
 include(../base.cmake)
 project(launcher)

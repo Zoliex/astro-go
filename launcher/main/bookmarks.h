@@ -26,3 +26,4 @@ bool bookmark_remove(book_type_t book, const retro_file_t *file);
 bool bookmark_clear(book_type_t book);
 bool bookmark_exists(book_type_t book, const retro_file_t *file);
 retro_file_t *bookmark_find_by_app(book_type_t book, const retro_app_t *app);
+const book_t *bookmark_get(book_type_t book_type);

@@ -4,6 +4,10 @@
 #include <driver/gpio.h>
 #include <driver/ledc.h>
 
+#ifndef RG_SCREEN_SPI_MODE
+#define RG_SCREEN_SPI_MODE 0
+#endif
+
 static spi_device_handle_t spi_dev;
 static QueueHandle_t spi_transactions;
 static QueueHandle_t spi_buffers;
@@ -116,7 +120,7 @@ static void spi_init(void)
 
     const spi_device_interface_config_t devcfg = {
         .clock_speed_hz = RG_SCREEN_SPEED,   // Typically SPI_MASTER_FREQ_40M or SPI_MASTER_FREQ_80M
-        .mode = 0,                           // SPI mode 0
+        .mode = RG_SCREEN_SPI_MODE,          // SPI mode (0 by default, 3 when CS is tied to GND)
         .spics_io_num = RG_GPIO_LCD_CS,      // CS pin
         .queue_size = SPI_TRANSACTION_COUNT, // We want to be able to queue 5 transactions at a time
         .pre_cb = &spi_pre_transfer_cb,      // Specify pre-transfer callback to handle D/C line and SPI lock
@@ -145,19 +149,36 @@ static void spi_deinit(void)
         RG_LOGE("Failed to properly terminate SPI driver!");
 }
 
-static void lcd_set_backlight(float percent)
+static void lcd_fade_backlight(float percent, int duration_ms)
 {
     float level = RG_MIN(RG_MAX(percent / 100.f, 0), 1.f);
     int error_code = 0;
 
 #if defined(RG_GPIO_LCD_BCKL)
-    error_code = ledc_set_fade_time_and_start(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, 0x1FFF * level, 50, 0);
+    uint32_t duty = (uint32_t)(0x1FFF * level);
+    if (duration_ms <= 0)
+    {
+        error_code = ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, duty);
+        if (!error_code)
+            error_code = ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0);
+    }
+    else
+    {
+        error_code = ledc_set_fade_time_and_start(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, duty, duration_ms, LEDC_FADE_NO_WAIT);
+    }
 #endif
 
     if (error_code)
         RG_LOGE("failed setting backlight to %d%% (0x%02X)\n", (int)(100 * level), error_code);
+    else if (duration_ms > 100)
+        RG_LOGI("backlight fade to %d%% (%d ms)\n", (int)(100 * level), duration_ms);
     else
         RG_LOGI("backlight set to %d%%\n", (int)(100 * level));
+}
+
+static void lcd_set_backlight(float percent)
+{
+    lcd_fade_backlight(percent, 50);
 }
 
 static void lcd_set_window(int left, int top, int width, int height)
@@ -226,7 +247,7 @@ static void lcd_init(void)
     gpio_set_level(RG_GPIO_LCD_RST, 0);
     rg_usleep(100 * 1000);
     gpio_set_level(RG_GPIO_LCD_RST, 1);
-    rg_usleep(10 * 1000);
+    rg_usleep(120 * 1000);
 #endif
 
     ILI9341_CMD(0x01);       // Reset

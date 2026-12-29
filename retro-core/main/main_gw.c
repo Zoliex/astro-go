@@ -141,21 +141,36 @@ void gw_main(void)
     updates[0] = rg_surface_create(GW_SCREEN_WIDTH, GW_SCREEN_HEIGHT, RG_PIXEL_565_LE, MEM_FAST);
     currentUpdate = updates[0];
 
-    FILE *fp = fopen(app->romPath, "rb");
-    if (!fp)
-        RG_PANIC("Rom load failed");
-    ROM_DATA = malloc(400000);
-    // fseek(fp, 0x15, SEEK_SET);
-    ROM_DATA_LENGTH = fread(ROM_DATA, 1, 400000, fp);
-    fclose(fp);
+    size_t rom_size = 0;
+    bool loaded = false;
+    if (rg_extension_match(app->romPath, "zip"))
+    {
+        loaded = rg_storage_unzip_file(app->romPath, "gw", (void **)&ROM_DATA, &rom_size, 0);
+        if (!loaded)
+            loaded = rg_storage_unzip_file(app->romPath, NULL, (void **)&ROM_DATA, &rom_size, 0);
+    }
+    else
+    {
+        loaded = rg_storage_read_file(app->romPath, (void **)&ROM_DATA, &rom_size, 0);
+    }
+    ROM_DATA_LENGTH = (unsigned int)rom_size;
 
     unsigned previous_m_halt = 2;
 
     /*** load ROM  */
-    bool rom_status = gw_system_romload();
+    bool rom_status = loaded && ROM_DATA && ROM_DATA_LENGTH > 0 && ROM_DATA_LENGTH <= 400000 && gw_system_romload();
 
     if (!rom_status)
-        RG_PANIC("gw_system_romload failed!");
+    {
+        if (ROM_DATA)
+        {
+            free(ROM_DATA);
+            ROM_DATA = NULL;
+        }
+        rg_gui_alert("Game & Watch", "ROM G&W incompatible.\nFormat requis : .gw\n(LCD-Game-Shrinker)");
+        rg_system_exit();
+        return;
+    }
 
     /*** Clear audio buffer */
     gw_system_sound_init();

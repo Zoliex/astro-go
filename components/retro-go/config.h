@@ -1,4 +1,6 @@
-#if defined(RG_TARGET_BRUTZELBOY)
+#if defined(RG_TARGET_ASTRO_GO)
+#include "targets/astro-go/config.h"
+#elif defined(RG_TARGET_BRUTZELBOY)
 #include "targets/brutzelboy/config.h"
 #elif defined(RG_TARGET_ODROID_GO)
 #include "targets/odroid-go/config.h"
@@ -39,11 +41,11 @@
 #endif
 
 #ifndef RG_PROJECT_NAME
-#define RG_PROJECT_NAME "Retro-Go"
+#define RG_PROJECT_NAME "Astro-Go"
 #endif
 
 #ifndef RG_PROJECT_WEBSITE
-#define RG_PROJECT_WEBSITE "https://github.com/ducalex/retro-go"
+#define RG_PROJECT_WEBSITE "https://github.com/Zoliex/astro-go"
 #endif
 
 #ifndef RG_PROJECT_CREDITS
@@ -93,7 +95,7 @@
 // #define RG_UPDATER_DOWNLOAD_LOCATION RG_STORAGE_ROOT "/odroid/firmware"
 
 #ifndef RG_UPDATER_GITHUB_RELEASES
-#define RG_UPDATER_GITHUB_RELEASES "https://api.github.com/repos/ducalex/retro-go/releases?per_page=10"
+#define RG_UPDATER_GITHUB_RELEASES "https://api.github.com/repos/Zoliex/astro-go/releases?per_page=10"
 #endif
 
 #ifndef RG_PATH_MAX

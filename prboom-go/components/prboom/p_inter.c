@@ -828,6 +828,14 @@ void P_DamageMobj(mobj_t *target,mobj_t *inflictor, mobj_t *source, int damage)
       player->attacker = source;
       player->damagecount += damage;  // add damage after armor / invuln
 
+#ifdef RETRO_GO
+      if (damage > 0)
+        {
+          extern void rg_haptic_play_effect(uint8_t waveform_id);
+          rg_haptic_play_effect(damage >= 20 ? 1 /* Strong Click */ : 7 /* Soft Bump */);
+        }
+#endif
+
       if (player->damagecount > 100)
         player->damagecount = 100;  // teleport stomp does 10k points...
     }

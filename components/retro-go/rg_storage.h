@@ -56,6 +56,8 @@ typedef struct
 
 void rg_storage_init(void);
 void rg_storage_deinit(void);
+void *rg_storage_acquire_raw_sd(void);
+void rg_storage_release_raw_sd(void *card_ptr);
 bool rg_storage_format(void);
 bool rg_storage_ready(void);
 void rg_storage_commit(void);
@@ -65,6 +67,7 @@ bool rg_storage_mkdir(const char *dir);
 rg_stat_t rg_storage_stat(const char *path);
 bool rg_storage_scandir(const char *path, rg_scandir_cb_t *callback, void *arg, uint32_t flags);
 int64_t rg_storage_get_free_space(const char *path);
+int64_t rg_storage_get_total_space(const char *path);
 
 enum
 {

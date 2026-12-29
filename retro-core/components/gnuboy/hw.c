@@ -416,6 +416,11 @@ static inline void mbc_write(unsigned a, byte b)
 			break;
 		case 0x4000:
 		case 0x5000:
+			if (cart.has_rumble)
+			{
+				extern void rg_haptic_set_rumble(bool enable, uint8_t intensity_pct);
+				rg_haptic_set_rumble((b & 0x08) != 0, 100);
+			}
 			cart.rambank = b & (cart.has_rumble ? 0x7 : 0xF);
 			cart.rambank &= (cart.ramsize - 1);
 			break;

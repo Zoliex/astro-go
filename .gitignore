@@ -1,19 +1,33 @@
 __pycache__/
+*.py[cod]
+.DS_Store
 .DS_Store/
 .cache/
 .vscode/
+.venv/
+venv/
 build/
 
-# ESP32 build
+# ESP32 / ESP-IDF build & managed components
 /partitions.bin
 /partitions.csv
 /sdkconfig.old
 /sdkconfig
 /*/sdkconfig.old
 /*/sdkconfig
+managed_components/
+*/managed_components/
 /*.fw
 /*.img
 /*.zip
+/SHA256SUMS.txt
+/nvs_serial.csv
+/nvs_serial.bin
+*.tmp
+
+# AstroGO Flasher local machine config & serial registry
+/astro_studio_config.json
+/serial_registry.json
 
 # SDL2 build
 /sd

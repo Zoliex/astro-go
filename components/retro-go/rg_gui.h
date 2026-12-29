@@ -104,10 +104,15 @@ struct rg_gui_option_s
 
 #define TEXT_RECT(text, max) rg_gui_draw_text(-(max), 0, 0, (text), 0, 0, RG_TEXT_MULTILINE|RG_TEXT_DUMMY_DRAW)
 
+typedef uint32_t (*rg_gui_dialog_tick_cb_t)(void);
+
 void rg_gui_init(void);
 void rg_gui_update_geometry(void);
 bool rg_gui_set_language_id(int index);
+bool rg_gui_get_show_battery_pct(void);
+void rg_gui_set_show_battery_pct(bool show);
 void rg_gui_set_surface(rg_surface_t *surface);
+void rg_gui_set_dialog_tick_cb(rg_gui_dialog_tick_cb_t cb);
 bool rg_gui_set_font(int index);
 bool rg_gui_set_theme(const char *name);
 const char *rg_gui_get_theme_name(void);

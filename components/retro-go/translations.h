@@ -2,7 +2,7 @@
 
 static const char *language_names[RG_LANG_MAX] = {
     [RG_LANG_EN] = "English",
-    [RG_LANG_FR] = "Francais",
+    [RG_LANG_FR] = "Français",
     [RG_LANG_DE] = "Deutsch",
 };
 
@@ -95,12 +95,12 @@ static const char *translations[][RG_LANG_MAX] =
     },
     {
         [RG_LANG_EN] = "About Retro-Go",
-        [RG_LANG_FR] = "A propos de Retro-go",
+        [RG_LANG_FR] = "À propos d'Astro-Go",
         [RG_LANG_DE] = "Über Retro-Go",
     },
     {
         [RG_LANG_EN] = "Reset all settings?",
-        [RG_LANG_FR] = "Reset tous les paramètres",
+        [RG_LANG_FR] = "Tout réinitialiser ?",
         [RG_LANG_DE] = "Alle Einstellungen zurücksetzen?",
     },
     {
@@ -155,7 +155,7 @@ static const char *translations[][RG_LANG_MAX] =
     },
     {
         [RG_LANG_EN] = "On",
-        [RG_LANG_FR] = "On",
+        [RG_LANG_FR] = "Activé",
         [RG_LANG_DE] = "An",
     },
     {
@@ -388,12 +388,12 @@ static const char *translations[][RG_LANG_MAX] =
     },
     {
         [RG_LANG_EN] = "On",
-        [RG_LANG_FR] = "On",
+        [RG_LANG_FR] = "Activé",
         [RG_LANG_DE] = "An",
     },
     {
         [RG_LANG_EN] = "Off",
-        [RG_LANG_FR] = "Off",
+        [RG_LANG_FR] = "Désactivé",
         [RG_LANG_DE] = "Aus",
     },
     {
@@ -534,34 +534,34 @@ static const char *translations[][RG_LANG_MAX] =
     },
     {
         [RG_LANG_EN] = "Theme",
-        [RG_LANG_FR] = "Thème",
+        [RG_LANG_FR] = "Thème SD",
         [RG_LANG_DE] = "Thema",
     },
     {
         [RG_LANG_EN] = "Show clock",
-        [RG_LANG_FR] = "Horloge",
+        [RG_LANG_FR] = "Afficher l'heure",
         [RG_LANG_DE] = "Uhr anzeigen",
     },
     {
         [RG_LANG_EN] = "Timezone",
-        [RG_LANG_FR] = "Fuseau",
+        [RG_LANG_FR] = "Fuseau horaire",
         [RG_LANG_DE] = "Zeitzone",
     },
     {
         [RG_LANG_EN] = "Wi-Fi options",
-        [RG_LANG_FR] = "Options Wi-Fi",
+        [RG_LANG_FR] = "Wi-Fi",
         [RG_LANG_DE] = "Wi-Fi Optionen",
     },
 
     // app settings
     {
         [RG_LANG_EN] = "Scaling",
-        [RG_LANG_FR] = "Format",
+        [RG_LANG_FR] = "Format écran",
         [RG_LANG_DE] = "Skalierung",
     },
     {
         [RG_LANG_EN] = "Factor",
-        [RG_LANG_FR] = "Factor",
+        [RG_LANG_FR] = "Facteur",
         [RG_LANG_DE] = "Faktor",
     },
     {
@@ -747,12 +747,12 @@ static const char *translations[][RG_LANG_MAX] =
     },
     {
         [RG_LANG_EN] = "Carousel",
-        [RG_LANG_FR] = "Carousel",
+        [RG_LANG_FR] = "Carrousel",
         [RG_LANG_DE] = "Carousel",
     },
     {
         [RG_LANG_EN] = "Browser",
-        [RG_LANG_FR] = "Browser",
+        [RG_LANG_FR] = "Jeux",
         [RG_LANG_DE] = "Browser",
     },
 
@@ -764,22 +764,22 @@ static const char *translations[][RG_LANG_MAX] =
     },
     {
         [RG_LANG_EN] = "Cover,Save",
-        [RG_LANG_FR] = "Cover,Save",
+        [RG_LANG_FR] = "Jaquette, Sauv.",
         [RG_LANG_DE] = "Cover, Speicherstand",
     },
     {
         [RG_LANG_EN] = "Save,Cover",
-        [RG_LANG_FR] = "Save,Cover",
+        [RG_LANG_FR] = "Sauv., Jaquette",
         [RG_LANG_DE] = "Speicherstand, Cover",
     },
     {
         [RG_LANG_EN] = "Cover only",
-        [RG_LANG_FR] = "Cover only",
+        [RG_LANG_FR] = "Jaquette seule",
         [RG_LANG_DE] = "Nur Cover",
     },
     {
         [RG_LANG_EN] = "Save only",
-        [RG_LANG_FR] = "Save only",
+        [RG_LANG_FR] = "Sauv. seule",
         [RG_LANG_DE] = "Nur Save",
     },
 
@@ -791,7 +791,7 @@ static const char *translations[][RG_LANG_MAX] =
     },
     {
         [RG_LANG_EN] = "Launcher",
-        [RG_LANG_FR] = "Launcher",
+        [RG_LANG_FR] = "Accueil",
         [RG_LANG_DE] = "Launcher",
     },
 
@@ -838,12 +838,12 @@ static const char *translations[][RG_LANG_MAX] =
     },
     {
         [RG_LANG_EN] = "Build CRC cache",
-        [RG_LANG_FR] = "Build CRC cache",
+        [RG_LANG_FR] = "Indexer jaquettes",
         [RG_LANG_DE] = "Build CRC cache",
     },
     {
         [RG_LANG_EN] = "Check for updates",
-        [RG_LANG_FR] = "Verifier mise à jour",
+        [RG_LANG_FR] = "Vérifier mises à jour",
         [RG_LANG_DE] = "Auf Updates prüfen",
     },
     {
@@ -873,7 +873,7 @@ static const char *translations[][RG_LANG_MAX] =
     // message when no rom
     {
         [RG_LANG_EN] = "Welcome to Retro-Go!",
-        [RG_LANG_FR] = "Bienvenue sur Retro-Go!",
+        [RG_LANG_FR] = "Bienvenue sur Astro-Go !",
         [RG_LANG_DE] = "Wilkommen bei Retro-Go!",
     },
     {
@@ -948,7 +948,7 @@ static const char *translations[][RG_LANG_MAX] =
     // in-game menu
     {
         [RG_LANG_EN] = "Resume game",
-        [RG_LANG_FR] = "Reprendre partie",
+        [RG_LANG_FR] = "Reprendre la partie",
         [RG_LANG_DE] = "Fortsetzen",
     },
     {
@@ -958,7 +958,7 @@ static const char *translations[][RG_LANG_MAX] =
     },
     {
         [RG_LANG_EN] = "Del favorite",
-        [RG_LANG_FR] = "supp favori",
+        [RG_LANG_FR] = "Retirer favori",
         [RG_LANG_DE] = "Favorit löschen",
     },
     {
@@ -968,7 +968,7 @@ static const char *translations[][RG_LANG_MAX] =
     },
     {
         [RG_LANG_EN] = "Delete save",
-        [RG_LANG_FR] = "Supp sauvegarde",
+        [RG_LANG_FR] = "Effacer sauvegarde",
         [RG_LANG_DE] = "Speicherstand löschen?",
     },
     {
@@ -983,12 +983,12 @@ static const char *translations[][RG_LANG_MAX] =
     },
     {
         [RG_LANG_EN] = "Delete save?",
-        [RG_LANG_FR] = "Supp sauvegarde?",
+        [RG_LANG_FR] = "Effacer sauvegarde ?",
         [RG_LANG_DE] = "Speicherstand löschen?",
     },
     {
         [RG_LANG_EN] = "Delete sram file?",
-        [RG_LANG_FR] = "Supp fichier SRAM?",
+        [RG_LANG_FR] = "Effacer fichier SRAM ?",
         [RG_LANG_DE] = "SRAM-Datei löschen?",
     },
     // end of applications.c
@@ -1031,4 +1031,241 @@ static const char *translations[][RG_LANG_MAX] =
         [RG_LANG_DE] = "Speichern fehlgeschlagen",
     },
     // end of rg_system.c
+
+    // Astro-Go UI & menus
+    {
+        [RG_LANG_EN] = "About Astro-Go",
+        [RG_LANG_FR] = "À propos d'Astro-Go",
+        [RG_LANG_DE] = "Über Astro-Go",
+    },
+    {
+        [RG_LANG_EN] = "Settings",
+        [RG_LANG_FR] = "Paramètres",
+        [RG_LANG_DE] = "Einstellungen",
+    },
+    {
+        [RG_LANG_EN] = "Display & Interface",
+        [RG_LANG_FR] = "Affichage & Interface",
+        [RG_LANG_DE] = "Anzeige & Oberfläche",
+    },
+    {
+        [RG_LANG_EN] = "System & Advanced",
+        [RG_LANG_FR] = "Système & Avancé",
+        [RG_LANG_DE] = "System & Erweitert",
+    },
+    {
+        [RG_LANG_EN] = "USB Drive Mode (SD)",
+        [RG_LANG_FR] = "Mode Clé USB (SD)",
+        [RG_LANG_DE] = "USB-Laufwerk (SD)",
+    },
+    {
+        [RG_LANG_EN] = "Haptic",
+        [RG_LANG_FR] = "Vibrations",
+        [RG_LANG_DE] = "Haptik",
+    },
+    {
+        [RG_LANG_EN] = "Haptic style",
+        [RG_LANG_FR] = "Style vibrations",
+        [RG_LANG_DE] = "Haptik-Stil",
+    },
+    {
+        [RG_LANG_EN] = "Haptic tuning",
+        [RG_LANG_FR] = "Réglage vibrations",
+        [RG_LANG_DE] = "Haptik-Abstimmung",
+    },
+    {
+        [RG_LANG_EN] = "Game only",
+        [RG_LANG_FR] = "Jeux seuls",
+        [RG_LANG_DE] = "Nur Spiele",
+    },
+    {
+        [RG_LANG_EN] = "Low",
+        [RG_LANG_FR] = "Faible",
+        [RG_LANG_DE] = "Niedrig",
+    },
+    {
+        [RG_LANG_EN] = "Medium",
+        [RG_LANG_FR] = "Moyen",
+        [RG_LANG_DE] = "Mittel",
+    },
+    {
+        [RG_LANG_EN] = "High",
+        [RG_LANG_FR] = "Fort",
+        [RG_LANG_DE] = "Hoch",
+    },
+    {
+        [RG_LANG_EN] = "Sharp",
+        [RG_LANG_FR] = "Sec",
+        [RG_LANG_DE] = "Scharf",
+    },
+    {
+        [RG_LANG_EN] = "Strong",
+        [RG_LANG_FR] = "Fort",
+        [RG_LANG_DE] = "Stark",
+    },
+    {
+        [RG_LANG_EN] = "Crisp",
+        [RG_LANG_FR] = "Net",
+        [RG_LANG_DE] = "Präzise",
+    },
+    {
+        [RG_LANG_EN] = "Soft",
+        [RG_LANG_FR] = "Doux",
+        [RG_LANG_DE] = "Weich",
+    },
+    {
+        [RG_LANG_EN] = "Bump",
+        [RG_LANG_FR] = "Pulsation",
+        [RG_LANG_DE] = "Impuls",
+    },
+    {
+        [RG_LANG_EN] = "Double",
+        [RG_LANG_FR] = "Double",
+        [RG_LANG_DE] = "Doppel",
+    },
+    {
+        [RG_LANG_EN] = "ROM library",
+        [RG_LANG_FR] = "Bibliothèque ROM",
+        [RG_LANG_DE] = "ROM-Bibliothek",
+    },
+    {
+        [RG_LANG_EN] = "Test click",
+        [RG_LANG_FR] = "Tester clic",
+        [RG_LANG_DE] = "Klick testen",
+    },
+    {
+        [RG_LANG_EN] = "Test rumble",
+        [RG_LANG_FR] = "Tester vibration",
+        [RG_LANG_DE] = "Vibration testen",
+    },
+    {
+        [RG_LANG_EN] = "Auto-calibrate",
+        [RG_LANG_FR] = "Auto-calibration",
+        [RG_LANG_DE] = "Auto-Kalibrierung",
+    },
+    {
+        [RG_LANG_EN] = "Calibrating motor...",
+        [RG_LANG_FR] = "Calibration moteur...",
+        [RG_LANG_DE] = "Kalibriere Motor...",
+    },
+    {
+        [RG_LANG_EN] = "Calibration OK",
+        [RG_LANG_FR] = "Calibration réussie",
+        [RG_LANG_DE] = "Kalibrierung OK",
+    },
+    {
+        [RG_LANG_EN] = "Calibration failed",
+        [RG_LANG_FR] = "Échec calibration",
+        [RG_LANG_DE] = "Kalibrierung fehlgeschlagen",
+    },
+    {
+        [RG_LANG_EN] = "Home view",
+        [RG_LANG_FR] = "Menu accueil",
+        [RG_LANG_DE] = "Startansicht",
+    },
+    {
+        [RG_LANG_EN] = "Game view",
+        [RG_LANG_FR] = "Vue des jeux",
+        [RG_LANG_DE] = "Spielansicht",
+    },
+    {
+        [RG_LANG_EN] = "Boot animation",
+        [RG_LANG_FR] = "Animation boot",
+        [RG_LANG_DE] = "Boot-Animation",
+    },
+    {
+        [RG_LANG_EN] = "Cold boot",
+        [RG_LANG_FR] = "Au démarrage",
+        [RG_LANG_DE] = "Kaltstart",
+    },
+    {
+        [RG_LANG_EN] = "Hide consoles",
+        [RG_LANG_FR] = "Masquer consoles",
+        [RG_LANG_DE] = "Konsolen ausblenden",
+    },
+    {
+        [RG_LANG_EN] = "Game options...",
+        [RG_LANG_FR] = "Options du jeu...",
+        [RG_LANG_DE] = "Spieloptionen...",
+    },
+    {
+        [RG_LANG_EN] = "Bluetooth",
+        [RG_LANG_FR] = "Bluetooth",
+        [RG_LANG_DE] = "Bluetooth",
+    },
+    {
+        [RG_LANG_EN] = "Status",
+        [RG_LANG_FR] = "Statut",
+        [RG_LANG_DE] = "Status",
+    },
+    {
+        [RG_LANG_EN] = "Device name",
+        [RG_LANG_FR] = "Nom appareil",
+        [RG_LANG_DE] = "Gerätename",
+    },
+    {
+        [RG_LANG_EN] = "BLE Address",
+        [RG_LANG_FR] = "Adresse BLE",
+        [RG_LANG_DE] = "BLE-Adresse",
+    },
+    {
+        [RG_LANG_EN] = "Discoverable",
+        [RG_LANG_FR] = "Visible",
+        [RG_LANG_DE] = "Sichtbar",
+    },
+    {
+        [RG_LANG_EN] = "Connected",
+        [RG_LANG_FR] = "Connecté",
+        [RG_LANG_DE] = "Verbunden",
+    },
+    {
+        [RG_LANG_EN] = "Disabled",
+        [RG_LANG_FR] = "Désactivé",
+        [RG_LANG_DE] = "Deaktiviert",
+    },
+    {
+        [RG_LANG_EN] = "Ready (BLE GATT)",
+        [RG_LANG_FR] = "Prêt (BLE GATT)",
+        [RG_LANG_DE] = "Bereit (BLE GATT)",
+    },
+    {
+        [RG_LANG_EN] = "Transfer",
+        [RG_LANG_FR] = "Transfert",
+        [RG_LANG_DE] = "Übertragung",
+    },
+    {
+        [RG_LANG_EN] = "Serial",
+        [RG_LANG_FR] = "N° de série",
+        [RG_LANG_DE] = "Seriennr.",
+    },
+    {
+        [RG_LANG_EN] = "Hide empty (Home)",
+        [RG_LANG_FR] = "Cacher vides (Accueil)",
+        [RG_LANG_DE] = "Leere ausbl. (Start)",
+    },
+    {
+        [RG_LANG_EN] = "Hide empty (Lists)",
+        [RG_LANG_FR] = "Cacher vides (Listes)",
+        [RG_LANG_DE] = "Leere ausbl. (Listen)",
+    },
+    {
+        [RG_LANG_EN] = "Battery %",
+        [RG_LANG_FR] = "Batterie (%)",
+        [RG_LANG_DE] = "Akku (%)",
+    },
+    {
+        [RG_LANG_EN] = "Re-enable motor",
+        [RG_LANG_FR] = "Réactiver vibreur",
+        [RG_LANG_DE] = "Motor reaktivieren",
+    },
+    {
+        [RG_LANG_EN] = "Haptic OK",
+        [RG_LANG_FR] = "Vibreur réactivé",
+        [RG_LANG_DE] = "Motor bereit",
+    },
+    {
+        [RG_LANG_EN] = "DRV2605L not found",
+        [RG_LANG_FR] = "DRV2605L non détecté",
+        [RG_LANG_DE] = "DRV2605L nicht gefunden",
+    },
 };

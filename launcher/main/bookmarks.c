@@ -34,10 +34,16 @@ static void event_handler(gui_event_t event, tab_t *tab)
     }
     else if (event == TAB_IDLE)
     {
-        if (file && !tab->preview && gui.idle_counter == 1)
+        bool in_astro_browse = ((gui.color_theme % RG_COUNT(gui.themes)) != 3);
+        if (!in_astro_browse && file && !tab->preview && gui.idle_counter == 1)
             gui_load_preview(tab);
     }
     else if (event == TAB_ACTION)
+    {
+        if (file)
+            application_launch_or_menu(file);
+    }
+    else if (event == TAB_OPTIONS)
     {
         if (file)
             application_show_file_menu(file, false);
@@ -77,11 +83,12 @@ static void tab_refresh(book_t *book)
 
     gui_resize_list(tab, items_count);
     gui_sort_list(tab);
+    tab->empty = (items_count == 0);
 
     if (items_count == 0)
     {
         gui_resize_list(tab, 6);
-        sprintf(tab->listbox.items[0].text, _("Welcome to Retro-Go!"));
+        sprintf(tab->listbox.items[0].text, "Bienvenue sur Astro-Go !");
         sprintf(tab->listbox.items[1].text, " ");
         sprintf(tab->listbox.items[2].text, _("You have no %s games"), book->name);
         sprintf(tab->listbox.items[3].text, " ");
@@ -236,6 +243,13 @@ bool bookmark_exists(book_type_t book_type, const retro_file_t *file)
     return book_find(&books[book_type], file) != NULL;
 }
 
+const book_t *bookmark_get(book_type_t book_type)
+{
+    if (book_type >= BOOK_TYPE_COUNT || !books[book_type].initialized)
+        return NULL;
+    return &books[book_type];
+}
+
 bool bookmark_add(book_type_t book_type, const retro_file_t *file)
 {
     RG_ASSERT_ARG(book_type < BOOK_TYPE_COUNT && file != NULL);
@@ -277,6 +291,6 @@ bool bookmark_remove(book_type_t book_type, const retro_file_t *file)
 
 void bookmarks_init(void)
 {
-    book_init(BOOK_TYPE_FAVORITE, "favorite", "Favorites", 2000);
-    book_init(BOOK_TYPE_RECENT, "recent", "Recently played", 100);
+    book_init(BOOK_TYPE_FAVORITE, "favorite", "Favoris", 2000);
+    book_init(BOOK_TYPE_RECENT, "recent", "Récents", 100);
 }

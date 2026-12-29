@@ -33,6 +33,7 @@ extern "C" {
 #include "rg_network.h"
 #include "rg_gui.h"
 #include "rg_i2c.h"
+#include "rg_haptic.h"
 #include "rg_utils.h"
 
 #ifdef RG_ENABLE_NETPLAY
@@ -223,6 +224,17 @@ void rg_system_set_indicator(rg_indicator_t indicator, bool on);
 bool rg_system_get_indicator(rg_indicator_t indicator);
 void rg_system_set_indicator_mask(rg_indicator_t indicator, bool on);
 bool rg_system_get_indicator_mask(rg_indicator_t indicator);
+bool rg_system_usb_data_connected(void);
+void rg_system_set_usb_msc_active(bool active);
+typedef enum
+{
+    RG_BT_OFF = 0,
+    RG_BT_ADVERTISING,
+    RG_BT_CONNECTED,
+} rg_bt_state_t;
+void rg_system_set_bt_state(rg_bt_state_t state);
+rg_bt_state_t rg_system_get_bt_state(void);
+const char *rg_system_get_serial(void);
 bool rg_system_set_led_color(rg_color_t color);
 rg_color_t rg_system_get_led_color(void);
 void rg_system_set_tick_rate(int tickRate);

@@ -9,6 +9,7 @@
 
 #if defined(RG_STORAGE_SDSPI_HOST)
 #include <driver/sdspi_host.h>
+#include <sdmmc_cmd.h>
 #define SDCARD_DO_TRANSACTION sdspi_host_do_transaction
 #elif defined(RG_STORAGE_SDMMC_HOST)
 #include <driver/sdmmc_host.h>
@@ -53,6 +54,16 @@ static esp_err_t sdcard_do_transaction(int slot, sdmmc_command_t *cmdinfo)
     rg_system_set_indicator(RG_INDICATOR_ACTIVITY_DISK, 1);
 
     esp_err_t ret = SDCARD_DO_TRANSACTION(slot, cmdinfo);
+#if defined(RG_STORAGE_SDSPI_HOST)
+    // Some microSD cards reject optional CMD59 (SD_CRC_ON_OFF) in SPI mode with R1_ILLEGAL_CMD (ESP_ERR_NOT_SUPPORTED).
+    // Leave slot->data_crc_enabled = 0 inside sdspi_host and continue without SPI CRC16.
+    if (cmdinfo->opcode == 59 && ret == ESP_ERR_NOT_SUPPORTED)
+    {
+        RG_LOGW("SD card rejected CMD59 (CRC_ON_OFF), continuing with SPI CRC disabled (R1=0x%02lx)\n",
+                (unsigned long)cmdinfo->response[0]);
+        ret = ESP_OK;
+    }
+#endif
     if (ret == ESP_ERR_NO_MEM)
     {
         // free some memory and try again?
@@ -72,6 +83,11 @@ void rg_storage_init(void)
 
     RG_LOGI("Looking for SD Card using SDSPI...");
 
+    // Reinforce external 10k pull-ups on SD SPI lines
+    gpio_set_pull_mode(RG_GPIO_SDSPI_MISO, GPIO_PULLUP_ONLY);
+    gpio_set_pull_mode(RG_GPIO_SDSPI_MOSI, GPIO_PULLUP_ONLY);
+    gpio_set_pull_mode(RG_GPIO_SDSPI_CS, GPIO_PULLUP_ONLY);
+
     spi_bus_config_t bus_cfg = {
         .mosi_io_num = RG_GPIO_SDSPI_MOSI,
         .miso_io_num = RG_GPIO_SDSPI_MISO,
@@ -81,7 +97,7 @@ void rg_storage_init(void)
     };
 
     esp_err_t err = spi_bus_initialize(RG_STORAGE_SDSPI_HOST, &bus_cfg, SPI_DMA_CH_AUTO);
-    if (err != ESP_OK) // check but do not abort, let esp_vfs_fat_sdspi_mount decide
+    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) // check but do not abort, let esp_vfs_fat_sdspi_mount decide
         RG_LOGW("SPI bus init failed (0x%x)", err);
 
     sdmmc_host_t host_config = SDSPI_HOST_DEFAULT();
@@ -108,9 +124,17 @@ void rg_storage_init(void)
     };
 
     err = esp_vfs_fat_sdspi_mount(RG_STORAGE_ROOT, &host_config, &slot_config, &mount_config, &card_handle);
-    if (err == ESP_ERR_TIMEOUT || err == ESP_ERR_INVALID_RESPONSE || err == ESP_ERR_INVALID_CRC)
+    if (err == ESP_ERR_TIMEOUT || err == ESP_ERR_INVALID_RESPONSE || err == ESP_ERR_INVALID_CRC || err == ESP_ERR_NOT_SUPPORTED)
+    {
+        RG_LOGW("SD Card mounting failed (0x%x), retrying at 10MHz...\n", err);
+        rg_usleep(50 * 1000);
+        host_config.max_freq_khz = 10000;
+        err = esp_vfs_fat_sdspi_mount(RG_STORAGE_ROOT, &host_config, &slot_config, &mount_config, &card_handle);
+    }
+    if (err == ESP_ERR_TIMEOUT || err == ESP_ERR_INVALID_RESPONSE || err == ESP_ERR_INVALID_CRC || err == ESP_ERR_NOT_SUPPORTED)
     {
         RG_LOGW("SD Card mounting failed (0x%x), retrying at lower speed...\n", err);
+        rg_usleep(50 * 1000);
         host_config.max_freq_khz = SDMMC_FREQ_PROBING;
         err = esp_vfs_fat_sdspi_mount(RG_STORAGE_ROOT, &host_config, &slot_config, &mount_config, &card_handle);
     }
@@ -223,6 +247,108 @@ void rg_storage_deinit(void)
         RG_LOGI("Storage unmounted.");
 
     disk_mounted = false;
+}
+
+void *rg_storage_acquire_raw_sd(void)
+{
+#if defined(RG_STORAGE_SDSPI_HOST)
+    if (disk_mounted)
+        rg_storage_deinit();
+
+    // Reinforce external 10k pull-ups on SD SPI lines
+    gpio_set_pull_mode(RG_GPIO_SDSPI_MISO, GPIO_PULLUP_ONLY);
+    gpio_set_pull_mode(RG_GPIO_SDSPI_MOSI, GPIO_PULLUP_ONLY);
+    gpio_set_pull_mode(RG_GPIO_SDSPI_CS, GPIO_PULLUP_ONLY);
+
+    spi_bus_config_t bus_cfg = {
+        .mosi_io_num = RG_GPIO_SDSPI_MOSI,
+        .miso_io_num = RG_GPIO_SDSPI_MISO,
+        .sclk_io_num = RG_GPIO_SDSPI_CLK,
+        .quadwp_io_num = -1,
+        .quadhd_io_num = -1,
+    };
+    esp_err_t err = spi_bus_initialize(RG_STORAGE_SDSPI_HOST, &bus_cfg, SPI_DMA_CH_AUTO);
+    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE)
+        RG_LOGW("SPI bus init failed (0x%x)", err);
+
+    sdmmc_host_t host_config = SDSPI_HOST_DEFAULT();
+    host_config.slot = RG_STORAGE_SDSPI_HOST;
+    host_config.max_freq_khz = RG_STORAGE_SDSPI_SPEED;
+    host_config.do_transaction = &sdcard_do_transaction;
+
+    sdspi_device_config_t slot_config = SDSPI_DEVICE_CONFIG_DEFAULT();
+    slot_config.host_id = RG_STORAGE_SDSPI_HOST;
+    slot_config.gpio_cs = RG_GPIO_SDSPI_CS;
+
+    #ifdef RG_STORAGE_SDSPI_HOLD_CS
+    gpio_set_direction(slot_config.gpio_cs, GPIO_MODE_OUTPUT);
+    gpio_set_level(slot_config.gpio_cs, 0);
+    slot_config.gpio_cs = GPIO_NUM_NC;
+    #endif
+
+    sdspi_dev_handle_t dev_handle = -1;
+    err = sdspi_host_init_device(&slot_config, &dev_handle);
+    if (err != ESP_OK)
+    {
+        RG_LOGE("sdspi_host_init_device failed (0x%x)", err);
+        rg_storage_init();
+        return NULL;
+    }
+    host_config.slot = dev_handle;
+
+    sdmmc_card_t *raw_card = calloc(1, sizeof(sdmmc_card_t));
+    if (!raw_card)
+    {
+        sdspi_host_remove_device(dev_handle);
+        rg_storage_init();
+        return NULL;
+    }
+
+    const int speeds[3] = {RG_STORAGE_SDSPI_SPEED, 10000, SDMMC_FREQ_PROBING};
+    err = ESP_FAIL;
+    for (int i = 0; i < 3; ++i)
+    {
+        host_config.max_freq_khz = speeds[i];
+        err = sdmmc_card_init(&host_config, raw_card);
+        if (err == ESP_OK)
+            break;
+        if (err != ESP_ERR_TIMEOUT && err != ESP_ERR_INVALID_RESPONSE && err != ESP_ERR_INVALID_CRC && err != ESP_ERR_NOT_SUPPORTED)
+            break;
+        RG_LOGW("Raw SD init failed at %dkHz (0x%x), retrying...", speeds[i], err);
+        rg_usleep(50 * 1000);
+    }
+
+    if (err != ESP_OK)
+    {
+        RG_LOGE("Raw SD init failed (0x%x), remounting FatFs...", err);
+        sdspi_host_remove_device(dev_handle);
+        free(raw_card);
+        rg_storage_init();
+        return NULL;
+    }
+
+    RG_LOGI("Raw SD acquired for USB MSC (%.1f MB)",
+            ((double)raw_card->csd.capacity * raw_card->csd.sector_size) / (1024.0 * 1024.0));
+    return raw_card;
+#else
+    return NULL;
+#endif
+}
+
+void rg_storage_release_raw_sd(void *card_ptr)
+{
+#if defined(RG_STORAGE_SDSPI_HOST)
+    if (card_ptr)
+    {
+        sdmmc_card_t *raw_card = (sdmmc_card_t *)card_ptr;
+        sdspi_host_remove_device(raw_card->host.slot);
+        free(raw_card);
+    }
+    if (!disk_mounted)
+        rg_storage_init();
+#else
+    (void)card_ptr;
+#endif
 }
 
 bool rg_storage_ready(void)
@@ -419,6 +545,21 @@ int64_t rg_storage_get_free_space(const char *path)
     if (f_getfree("0:", &nclst, &fatfs) == FR_OK)
     {
         return (int64_t)nclst * fatfs->csize * fatfs->ssize;
+    }
+#endif
+
+    return -1;
+}
+
+int64_t rg_storage_get_total_space(const char *path)
+{
+    (void)path;
+#ifdef ESP_PLATFORM
+    DWORD nclst;
+    FATFS *fatfs;
+    if (f_getfree("0:", &nclst, &fatfs) == FR_OK && fatfs && fatfs->n_fatent > 2)
+    {
+        return (int64_t)(fatfs->n_fatent - 2) * fatfs->csize * fatfs->ssize;
     }
 #endif
 

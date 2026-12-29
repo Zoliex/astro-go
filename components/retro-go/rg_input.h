@@ -17,9 +17,11 @@ typedef enum
     RG_KEY_B       = (1 << 9),
     RG_KEY_X       = (1 << 10),
     RG_KEY_Y       = (1 << 11),
-    RG_KEY_L       = (1 << 12),
-    RG_KEY_R       = (1 << 13),
-    RG_KEY_COUNT   = 14,
+    RG_KEY_L        = (1 << 12),
+    RG_KEY_R        = (1 << 13),
+    RG_KEY_VOL_UP   = (1 << 14),
+    RG_KEY_VOL_DOWN = (1 << 15),
+    RG_KEY_COUNT    = 16,
     RG_KEY_ANY     = 0xFFFF,
     RG_KEY_ALL     = 0xFFFF,
     RG_KEY_NONE    = 0,
@@ -86,6 +88,9 @@ typedef struct
     float volts;
     bool present;
     bool charging;
+    bool low_alert;
+    bool critical_alert;
+    bool shutdown_pending;
 } rg_battery_t;
 
 void rg_input_init(void);
@@ -94,6 +99,7 @@ bool rg_input_key_is_present(rg_key_t mask);
 bool rg_input_key_is_pressed(rg_key_t mask);
 bool rg_input_wait_for_key(rg_key_t mask, bool pressed, int timeout_ms);
 uint32_t rg_input_read_gamepad(void);
+uint32_t rg_input_get_change_seq(void);
 rg_battery_t rg_input_read_battery(void);
 bool rg_input_read_gamepad_raw(uint32_t *out);
 bool rg_input_read_battery_raw(rg_battery_t *out);

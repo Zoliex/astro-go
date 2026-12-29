@@ -446,7 +446,8 @@ static void event_handler(gui_event_t event, tab_t *tab)
     }
     else if (event == TAB_IDLE)
     {
-        if (file && !tab->preview && gui.idle_counter == 1)
+        bool in_astro_browse = ((gui.color_theme % RG_COUNT(gui.themes)) != 3);
+        if (!in_astro_browse && file && !tab->preview && gui.idle_counter == 1)
             gui_load_preview(tab);
     }
     else if (event == TAB_ACTION)
@@ -461,9 +462,14 @@ static void event_handler(gui_event_t event, tab_t *tab)
             }
             else if (file->type == RETRO_TYPE_FILE)
             {
-                application_show_file_menu(file, false);
+                application_launch_or_menu(file);
             }
         }
+    }
+    else if (event == TAB_OPTIONS)
+    {
+        if (file && file->type == RETRO_TYPE_FILE)
+            application_show_file_menu(file, false);
     }
     else if (event == TAB_BACK)
     {
@@ -535,6 +541,32 @@ bool application_get_file_crc32(retro_file_t *file)
     return file->checksum > 0;
 }
 
+bool application_get_file_crc32_quiet(retro_file_t *file, bool allow_disk_scan)
+{
+    uint32_t crc_tmp = 0;
+
+    if (file == NULL)
+        return false;
+
+    if (file->checksum > 0)
+        return true;
+
+    if ((crc_tmp = crc_cache_lookup(file)))
+    {
+        file->checksum = crc_tmp;
+        return true;
+    }
+
+    if (allow_disk_scan && (crc_tmp = crc_read_file(file, true)))
+    {
+        file->checksum = crc_tmp;
+        crc_cache_update(file);
+        return true;
+    }
+
+    return false;
+}
+
 static void show_file_info(retro_file_t *file)
 {
     char filesize[16];
@@ -586,6 +618,81 @@ static void show_file_info(retro_file_t *file)
         default:
             return;
         }
+    }
+}
+
+void application_launch_or_menu(retro_file_t *file)
+{
+    if (!file || file->type != RETRO_TYPE_FILE)
+        return;
+
+    char *rom_path = strdup(get_file_path(file));
+    rg_emu_states_t *savestates = rg_emu_get_states(rom_path, 4);
+    bool has_save = savestates && savestates->used > 0;
+
+    if (!has_save)
+    {
+        free(rom_path);
+        free(savestates);
+        crc_cache_save();
+        gui_save_config();
+        application_start(file, -1);
+        return;
+    }
+
+    char title[96];
+    snprintf(title, sizeof(title), "%s", file->name);
+    char *ext = strrchr(title, '.');
+    if (ext)
+        *ext = 0;
+
+    const rg_gui_option_t choices[] = {
+        {0, _("Resume game"),     NULL, RG_DIALOG_FLAG_NORMAL, NULL},
+        {1, _("New game"),        NULL, RG_DIALOG_FLAG_NORMAL, NULL},
+        RG_DIALOG_SEPARATOR,
+        {2, _("Game options..."), NULL, RG_DIALOG_FLAG_NORMAL, NULL},
+        RG_DIALOG_END,
+    };
+
+    int sel = rg_gui_dialog(title, choices, 0);
+    int slot = -1;
+    bool launch = false;
+    bool open_opts = false;
+
+    if (sel == 0)
+    {
+        if (savestates->used == 1 && savestates->lastused)
+        {
+            slot = savestates->lastused->id;
+            launch = true;
+        }
+        else if ((slot = rg_gui_savestate_menu(_("Resume"), rom_path)) != -1)
+        {
+            launch = true;
+        }
+    }
+    else if (sel == 1)
+    {
+        slot = -1;
+        launch = true;
+    }
+    else if (sel == 2)
+    {
+        open_opts = true;
+    }
+
+    free(rom_path);
+    free(savestates);
+
+    if (launch)
+    {
+        crc_cache_save();
+        gui_save_config();
+        application_start(file, slot);
+    }
+    else if (open_opts)
+    {
+        application_show_file_menu(file, false);
     }
 }
 
@@ -687,14 +794,189 @@ static void application(const char *desc, const char *name, const char *exts, co
     gui_add_tab(app->short_name, app->description, app, event_handler);
 }
 
+static void all_games_tab_refresh(tab_t *tab)
+{
+    memset(&tab->status, 0, sizeof(tab->status));
+    size_t total = 0;
+
+    for (int i = 0; i < apps_count; ++i)
+    {
+        if (!apps[i]->available)
+            continue;
+        if (!apps[i]->initialized)
+            application_init(apps[i]);
+        for (size_t j = 0; j < apps[i]->files_count; ++j)
+        {
+            if (apps[i]->files[j].type == RETRO_TYPE_FILE && apps[i]->files[j].name)
+                total++;
+        }
+    }
+
+    if (total > 0)
+    {
+        gui_resize_list(tab, (int)total);
+        size_t idx = 0;
+        for (int i = 0; i < apps_count; ++i)
+        {
+            if (!apps[i]->available)
+                continue;
+            for (size_t j = 0; j < apps[i]->files_count; ++j)
+            {
+                retro_file_t *file = &apps[i]->files[j];
+                if (file->type != RETRO_TYPE_FILE || !file->name)
+                    continue;
+                listbox_item_t *item = &tab->listbox.items[idx++];
+                snprintf(item->text, sizeof(item->text), "%s", file->name);
+                char *ext = strrchr(item->text, '.');
+                if (ext)
+                    *ext = 0;
+                item->group = 1;
+                item->arg = file;
+            }
+        }
+        gui_resize_list(tab, (int)idx);
+        gui_sort_list(tab);
+    }
+    else
+    {
+        gui_resize_list(tab, 4);
+        sprintf(tab->listbox.items[0].text, "Aucun jeu trouve");
+        sprintf(tab->listbox.items[1].text, " ");
+        sprintf(tab->listbox.items[2].text, "Copiez vos ROMs dans /sd/roms/");
+        sprintf(tab->listbox.items[3].text, " ");
+        tab->listbox.cursor = 0;
+    }
+
+    gui_scroll_list(tab, SCROLL_SET, tab->listbox.cursor);
+}
+
+static void all_games_event_handler(gui_event_t event, tab_t *tab)
+{
+    listbox_item_t *item = gui_get_selected_item(tab);
+    retro_file_t *file = (retro_file_t *)(item ? item->arg : NULL);
+
+    if (event == TAB_INIT || event == TAB_REFRESH)
+    {
+        tab->navpath = NULL;
+        all_games_tab_refresh(tab);
+    }
+    else if (event == TAB_ENTER || event == TAB_LEAVE || event == TAB_SCROLL)
+    {
+        gui_set_status(tab, NULL, "");
+        gui_set_preview(tab, NULL);
+    }
+    else if (event == TAB_IDLE)
+    {
+        bool in_astro_browse = ((gui.color_theme % RG_COUNT(gui.themes)) != 3);
+        if (!in_astro_browse && file && !tab->preview && gui.idle_counter == 1)
+            gui_load_preview(tab);
+    }
+    else if (event == TAB_ACTION)
+    {
+        if (file && file->type == RETRO_TYPE_FILE)
+            application_launch_or_menu(file);
+    }
+    else if (event == TAB_OPTIONS)
+    {
+        if (file && file->type == RETRO_TYPE_FILE)
+            application_show_file_menu(file, false);
+    }
+}
+
+typedef struct {
+    const char *extensions;
+    bool found;
+} probe_rom_ctx_t;
+
+static int probe_has_rom_cb(const rg_scandir_t *entry, void *arg)
+{
+    probe_rom_ctx_t *ctx = (probe_rom_ctx_t *)arg;
+    if (!entry || !entry->basename || entry->basename[0] == '.')
+        return RG_SCANDIR_SKIP;
+    if (entry->is_file && rg_extension_match(entry->basename, ctx->extensions))
+    {
+        ctx->found = true;
+        return RG_SCANDIR_STOP;
+    }
+    return RG_SCANDIR_CONTINUE;
+}
+
+static bool application_probe_has_roms(const retro_app_t *app)
+{
+    if (!app || !app->available)
+        return false;
+    if (app->initialized)
+    {
+        for (size_t i = 0; i < app->files_count; ++i)
+        {
+            if (app->files[i].type == RETRO_TYPE_FILE && app->files[i].name)
+                return true;
+        }
+        return false;
+    }
+    probe_rom_ctx_t ctx = {.extensions = app->extensions, .found = false};
+    rg_storage_scandir(app->paths.roms, probe_has_rom_cb, &ctx, RG_SCANDIR_RECURSIVE);
+    return ctx.found;
+}
+
+void applications_refresh_empty_flags(void)
+{
+    bool any_console_has_roms = false;
+
+    for (size_t i = 0; i < gui.tabs_count; ++i)
+    {
+        tab_t *tab = gui.tabs[i];
+        if (!tab)
+            continue;
+        if (strcasecmp(tab->name, "settings") == 0)
+        {
+            tab->empty = false;
+            continue;
+        }
+        if (strcasecmp(tab->name, "all") == 0 ||
+            strcasecmp(tab->name, "favorite") == 0 ||
+            strcasecmp(tab->name, "recent") == 0)
+        {
+            continue;
+        }
+
+        // Check if tab->arg matches one of our registered retro_app_t entries
+        retro_app_t *matched = NULL;
+        for (int a = 0; a < apps_count; ++a)
+        {
+            if (apps[a] == (retro_app_t *)tab->arg)
+            {
+                matched = apps[a];
+                break;
+            }
+        }
+        if (matched)
+        {
+            bool has = application_probe_has_roms(matched);
+            tab->empty = !has;
+            if (has)
+                any_console_has_roms = true;
+        }
+    }
+
+    for (size_t i = 0; i < gui.tabs_count; ++i)
+    {
+        tab_t *tab = gui.tabs[i];
+        if (tab && strcasecmp(tab->name, "all") == 0)
+            tab->empty = !any_console_has_roms;
+    }
+}
+
 void applications_init(void)
 {
+    gui_add_tab("all", "Tous les jeux", NULL, all_games_event_handler);
+
     application("Nintendo Entertainment System", "nes", "nes fc fds nsf zip", "retro-core", 16);
     application("Super Nintendo", "snes", "smc sfc zip", "retro-core", 0);
     application("Nintendo Gameboy", "gb", "gb gbc zip", "retro-core", 0);
     application("Nintendo Gameboy Color", "gbc", "gbc gb zip", "retro-core", 0);
     application("Nintendo Gameboy Advance", "gba", "gba zip", "gbsp", 0);
-    application("Nintendo Game & Watch", "gw", "gw", "retro-core", 0);
+    application("Nintendo Game & Watch", "gw", "gw mgw zip", "retro-core", 0);
     // application("Sega SG-1000", "sg1", "sms sg sg1", "retro-core", 0);
     application("Sega Master System", "sms", "sms sg zip", "retro-core", 0);
     application("Sega Game Gear", "gg", "gg zip", "retro-core", 0);
@@ -712,4 +994,6 @@ void applications_init(void)
 
     if (!rg_system_get_app()->lowMemoryMode)
         crc_cache_init();
+
+    applications_refresh_empty_flags();
 }
