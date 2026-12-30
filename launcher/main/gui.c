@@ -614,12 +614,29 @@ static const console_logo_t *find_console_logo(const char *name)
 {
     if (!name)
         return NULL;
+    // UI navigation tabs render as dynamic localized text from translations.h
+    if (strcasecmp(name, "all") == 0 ||
+        strcasecmp(name, "favorite") == 0 ||
+        strcasecmp(name, "recent") == 0 ||
+        strcasecmp(name, "settings") == 0)
+        return NULL;
     for (int i = 0; i < CONSOLE_LOGOS_COUNT; ++i)
     {
         if (strcasecmp(console_logos[i].name, name) == 0)
             return &console_logos[i];
     }
     return NULL;
+}
+
+static const char *gui_get_tab_label(const tab_t *tab)
+{
+    if (!tab)
+        return "";
+    if (strcasecmp(tab->name, "all") == 0)      return _("All games");
+    if (strcasecmp(tab->name, "favorite") == 0) return _("Favorites");
+    if (strcasecmp(tab->name, "recent") == 0)   return _("Recent");
+    if (strcasecmp(tab->name, "settings") == 0) return _("Settings");
+    return tab->desc[0] ? tab->desc : tab->name;
 }
 
 static void blit_console_logo_alpha_le(uint16_t *fb, int fb_w, int fb_h, const console_logo_t *logo,
@@ -690,6 +707,108 @@ static void blit_console_logo_left_le(uint16_t *fb, int fb_w, int fb_h, const co
     blit_console_logo_alpha_le(fb, fb_w, fb_h, logo, left_x + dw / 2, cy, max_w, max_h, fg_col, alpha, clip_y0, clip_y1);
 }
 
+static void blit_localized_wordmark_le(uint16_t *fb, int fb_w, int fb_h, const char *text,
+                                       int cx, int cy, int max_w, int max_h,
+                                       uint16_t fg_col, uint8_t alpha, int clip_y0, int clip_y1,
+                                       bool align_left)
+{
+    if (!fb || !text || !text[0] || alpha == 0)
+        return;
+
+    const int sw = 320;
+    const int sh = 32;
+    static uint16_t *s_wm_buf = NULL;
+    static rg_surface_t s_wm_surf = {0};
+
+    if (!s_wm_buf)
+    {
+        s_wm_buf = rg_alloc((size_t)sw * (size_t)sh * sizeof(uint16_t), MEM_SLOW);
+        if (!s_wm_buf)
+        {
+            rg_color_t fg = blend565_le(ASTRO_C_SPACE_BG, fg_col, alpha);
+            int tx = align_left ? cx : 16;
+            int tw = align_left ? max_w : (fb_w - 32);
+            rg_gui_draw_text(tx, cy - 5, tw, text, fg, C_TRANSPARENT, align_left ? 0 : RG_TEXT_ALIGN_CENTER);
+            return;
+        }
+        s_wm_surf.width = sw;
+        s_wm_surf.height = sh;
+        s_wm_surf.stride = sw * sizeof(uint16_t);
+        s_wm_surf.format = RG_PIXEL_565_LE;
+        s_wm_surf.data = s_wm_buf;
+    }
+
+    memset(s_wm_buf, 0, (size_t)sw * (size_t)sh * sizeof(uint16_t));
+    rg_gui_set_surface(&s_wm_surf);
+    rg_gui_draw_text(0, 2, sw, text, C_WHITE, C_BLACK, RG_TEXT_NO_PADDING);
+    rg_gui_set_surface(gui.surface);
+
+    int min_x = sw, max_x = -1, min_y = sh, max_y = -1;
+    for (int y = 0; y < sh; ++y)
+    {
+        const uint16_t *row = s_wm_buf + y * sw;
+        for (int x = 0; x < sw; ++x)
+        {
+            if (row[x])
+            {
+                if (x < min_x) min_x = x;
+                if (x > max_x) max_x = x;
+                if (y < min_y) min_y = y;
+                if (y > max_y) max_y = y;
+            }
+        }
+    }
+
+    if (max_x < min_x || max_y < min_y)
+        return;
+
+    int bw = max_x - min_x + 1;
+    int bh = max_y - min_y + 1;
+    float sx_f = (float)max_w / (float)bw;
+    float sy_f = (float)max_h / (float)bh;
+    float scale = (sx_f < sy_f) ? sx_f : sy_f;
+    float max_scale = align_left ? 2.0f : 3.0f;
+    if (scale > max_scale)
+        scale = max_scale;
+
+    int dw = (int)((float)bw * scale + 0.5f);
+    int dh = (int)((float)bh * scale + 0.5f);
+    if (dw < 1) dw = 1;
+    if (dh < 1) dh = 1;
+
+    int ox = align_left ? cx : (cx - dw / 2);
+    int oy = cy - dh / 2;
+    uint8_t sh_alpha = (alpha >= 80) ? (uint8_t)(alpha >> 1) : 0;
+
+    for (int y = 0; y < dh; ++y)
+    {
+        int py = oy + y;
+        if (py < clip_y0 || py >= clip_y1 || (unsigned)py >= (unsigned)fb_h)
+            continue;
+        int sy = min_y + (y * bh) / dh;
+        if ((unsigned)sy >= (unsigned)sh)
+            continue;
+        const uint16_t *src_row = s_wm_buf + sy * sw;
+        uint16_t *drow = fb + py * fb_w;
+        uint16_t *srow_dst = (sh_alpha > 0 && py + 1 < clip_y1 && (unsigned)(py + 1) < (unsigned)fb_h)
+            ? (fb + (py + 1) * fb_w) : NULL;
+
+        for (int x = 0; x < dw; ++x)
+        {
+            int px = ox + x;
+            if ((unsigned)px >= (unsigned)fb_w)
+                continue;
+            int sx = min_x + (x * bw) / dw;
+            if ((unsigned)sx < (unsigned)sw && src_row[sx])
+            {
+                if (srow_dst && (unsigned)(px + 1) < (unsigned)fb_w)
+                    srow_dst[px + 1] = blend565_le(srow_dst[px + 1], ASTRO_RGB565(4, 6, 16), sh_alpha);
+                drow[px] = blend565_le(drow[px], fg_col, alpha);
+            }
+        }
+    }
+}
+
 static void blit_ui_icon_le(uint16_t *fb, int fb_w, int fb_h, const ui_icon_t *icon, int dx, int dy)
 {
     blit_ui_icon_scaled_le(fb, fb_w, fb_h, icon, dx, dy, 1);
@@ -698,7 +817,7 @@ static void blit_ui_icon_le(uint16_t *fb, int fb_w, int fb_h, const ui_icon_t *i
 static const char *get_short_tab_label(const char *name, char *buf, size_t sz)
 {
     if (!name) { buf[0] = 0; return buf; }
-    if (strcasecmp(name, "all") == 0)      return "TOUS";
+    if (strcasecmp(name, "all") == 0)      return _("ALL");
     if (strcasecmp(name, "favorite") == 0) return "FAV";
     if (strcasecmp(name, "recent") == 0)   return "REC";
     if (strcasecmp(name, "settings") == 0) return "PARAMS";
@@ -1446,7 +1565,7 @@ bool gui_search_prompt(tab_t *tab)
         draw_astro_backdrop(false, false);
 
         // Header bar
-        rg_gui_draw_text(12, 6, 190, "RECHERCHER UN JEU", ASTRO_C_GOLD, C_TRANSPARENT, 0);
+        rg_gui_draw_text(12, 6, 190, _("SEARCH A GAME"), ASTRO_C_GOLD, C_TRANSPARENT, 0);
         int matched = filter_is_active(tab) ? s_filter_count : total_real;
         char cnt[32];
         snprintf(cnt, sizeof(cnt), "%d / %d", matched, total_real);
@@ -1473,7 +1592,7 @@ bool gui_search_prompt(tab_t *tab)
         }
         else if (filter_is_active(tab) && s_filter_count == 0)
         {
-            rg_gui_draw_text(14, 55, 292, "Aucun resultat", ASTRO_C_MARS, C_TRANSPARENT, 0);
+            rg_gui_draw_text(14, 55, 292, _("No results"), ASTRO_C_MARS, C_TRANSPARENT, 0);
         }
         else
         {
@@ -1500,10 +1619,10 @@ bool gui_search_prompt(tab_t *tab)
 
         // Bottom controls hint with pixel-art button icons
         const footer_hint_t kb_hints[] = {
-            {&ui_btn_a,     "Taper"},
-            {&ui_btn_b,     "Effacer"},
-            {&ui_btn_x,     "Vider"},
-            {&ui_btn_start, "Valider"},
+            {&ui_btn_a,     _("Type")},
+            {&ui_btn_b,     _("Clear")},
+            {&ui_btn_x,     _("Empty")},
+            {&ui_btn_start, _("OK")},
         };
         draw_footer_hints(kb_hints, (int)RG_COUNT(kb_hints));
 
@@ -1743,7 +1862,7 @@ static void gui_draw_game_list(tab_t *tab)
     if (hdr_logo)
         blit_console_logo_left_le(fb, w, h, hdr_logo, 10, 15, 148, 22, ASTRO_C_WHITE, 255, 2, 28);
     else
-        rg_gui_draw_text(10, 9, 176, tab->desc, gui.theme->foreground, C_TRANSPARENT, 0);
+        blit_localized_wordmark_le(fb, w, h, gui_get_tab_label(tab), 10, 15, 160, 20, ASTRO_C_WHITE, 255, 2, 28, true);
 
     int vcount = view_get_count(tab);
     int vcur = view_get_cursor(tab);
@@ -1774,7 +1893,7 @@ static void gui_draw_game_list(tab_t *tab)
     }
     else
     {
-        rg_gui_draw_text(lx + 18, 37, lw - 40, "Rechercher...", ASTRO_C_SLATE, C_TRANSPARENT, 0);
+        rg_gui_draw_text(lx + 18, 37, lw - 40, _("Search..."), ASTRO_C_SLATE, C_TRANSPARENT, 0);
         blit_btn_icon_le(fb, w, h, &ui_btn_x, lx + lw - 19, 36);
     }
 
@@ -1852,11 +1971,11 @@ static void gui_draw_game_list(tab_t *tab)
     else
     {
         rg_gui_draw_text(lx + 6, box_y + 62, lw - 12,
-                         filtered ? "Aucun jeu trouve" : "Aucun jeu",
+                         filtered ? _("No games found") : _("No games"),
                          ASTRO_C_MARS, C_TRANSPARENT, RG_TEXT_ALIGN_CENTER);
         if (filtered)
         {
-            const char *msg = "Effacer recherche";
+            const char *msg = _("Clear search");
             int mw = TEXT_RECT(msg, 0).width;
             int total = ui_btn_b.w + 4 + mw;
             int sx = lx + (lw - total) / 2;
@@ -1888,7 +2007,7 @@ static void gui_draw_game_list(tab_t *tab)
             blit_console_logo_alpha_le(fb, w, h, ph_logo, rx + rw / 2, ry + 62,
                                        rw - 18, 34, ASTRO_C_WHITE, 110, ry + 8, ry + 134);
         }
-        rg_gui_draw_text(rx + 4, ry + 96, rw - 8, has_games ? "Aucun apercu" : "---",
+        rg_gui_draw_text(rx + 4, ry + 96, rw - 8, has_games ? _("No preview") : "---",
                          ASTRO_C_SLATE, C_TRANSPARENT, RG_TEXT_ALIGN_CENTER);
     }
 
@@ -1932,20 +2051,20 @@ static void gui_draw_game_list(tab_t *tab)
     if (filtered)
     {
         const footer_hint_t hints[] = {
-            {&ui_btn_a,   "Jouer"},
-            {&ui_btn_x,   "Modif"},
-            {&ui_btn_b,   "Effacer"},
-            {&ui_btn_sel, "Menu"},
+            {&ui_btn_a,   _("Play")},
+            {&ui_btn_x,   _("Edit")},
+            {&ui_btn_b,   _("Clear")},
+            {&ui_btn_sel, _("Menu")},
         };
         draw_footer_hints(hints, (int)RG_COUNT(hints));
     }
     else
     {
         const footer_hint_t hints[] = {
-            {&ui_btn_a,   "Jouer"},
-            {&ui_btn_x,   "Chercher"},
-            {&ui_btn_sel, "Menu"},
-            {&ui_btn_b,   "Retour"},
+            {&ui_btn_a,   _("Play")},
+            {&ui_btn_x,   _("Search")},
+            {&ui_btn_sel, _("Menu")},
+            {&ui_btn_b,   _("Back")},
         };
         draw_footer_hints(hints, (int)RG_COUNT(hints));
     }
@@ -2056,8 +2175,8 @@ static void gui_draw_home_wheel(tab_t *active_tab, float anim_offset)
             }
             else
             {
-                rg_color_t fg = blend565_le(ASTRO_C_SPACE_BG, logo_col, alpha);
-                rg_gui_draw_text(16, cy - 5, w - 32, t->desc, fg, C_TRANSPARENT, RG_TEXT_ALIGN_CENTER);
+                blit_localized_wordmark_le(fb, w, h, gui_get_tab_label(t), w / 2, cy, max_w, max_h,
+                                           logo_col, alpha, clip_y0, clip_y1, false);
             }
         }
 
@@ -2071,18 +2190,18 @@ static void gui_draw_home_wheel(tab_t *active_tab, float anim_offset)
     if (active_tab && active_tab->empty)
     {
         const footer_hint_t hints[] = {
-            {&ui_btn_dpad,  "Choisir"},
-            {NULL,          "Aucun jeu"},
-            {&ui_btn_start, "Options"},
+            {&ui_btn_dpad,  _("Select")},
+            {NULL,          _("No games")},
+            {&ui_btn_start, _("Options")},
         };
         draw_footer_hints(hints, (int)RG_COUNT(hints));
     }
     else
     {
         const footer_hint_t hints[] = {
-            {&ui_btn_dpad,  "Choisir"},
-            {&ui_btn_a,     "Ouvrir"},
-            {&ui_btn_start, "Options"},
+            {&ui_btn_dpad,  _("Select")},
+            {&ui_btn_a,     _("Open")},
+            {&ui_btn_start, _("Options")},
         };
         draw_footer_hints(hints, (int)RG_COUNT(hints));
     }
@@ -2153,8 +2272,8 @@ void gui_redraw(void)
         if (is_astro_theme() && gui.surface && gui.surface->data)
         {
             const footer_hint_t hints[] = {
-                {&ui_btn_a,  "Jouer"},
-                {&ui_btn_b,  "Retour"},
+                {&ui_btn_a,  _("Play")},
+                {&ui_btn_b,  _("Back")},
                 {&ui_btn_lr, "Sys"},
             };
             draw_footer_hints(hints, (int)RG_COUNT(hints));

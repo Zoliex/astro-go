@@ -1,3 +1,12 @@
+# Astro-Go 1.2.1 (2026-12-30)
+
+- **Localized Home Wheel & Launcher UI**:
+  - Replaced static French bitmaps for `all`, `favorite`, `recent`, and `settings` with dynamic localized wordmarks rendered from `components/retro-go/translations.h` (`All games` / `Tous les jeux` / `Alle Spiele`, `Favorites` / `Favoris` / `Favoriten`, `Recent` / `Récents` / `Zuletzt`, `Settings` / `Paramètres` / `Einstellungen`).
+  - **Fixed vertical text stretching**: removed `RG_TEXT_BIGGER` (which only scales glyphs vertically in Retro-Go) and switched to uniform 1:1 square-pixel scaling (`3×` centered on the Home Wheel, `2×` left-aligned in the List Header) with matching fade and drop shadow.
+  - Centralized all remaining launcher UI, search bar, virtual keyboard, footer hint, and boot animation strings (`Press A` / `Appuyez sur A` / `Drücke A`, `Starting` / `Démarrage` / `Starten`) in `components/retro-go/translations.h` (EN / FR / DE).
+  - Added UTF-8 Latin-1 decoding and German diacritics (`ä`, `ö`, `ü`) to the boot animation 5×7 font (`boot_anim.c`).
+
+
 # Astro-Go 1.2.0 (2026-12-30)
 
 - **English-Only `astro-go flasher` (`astro_studio.py`)**:

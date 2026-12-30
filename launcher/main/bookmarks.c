@@ -88,7 +88,7 @@ static void tab_refresh(book_t *book)
     if (items_count == 0)
     {
         gui_resize_list(tab, 6);
-        sprintf(tab->listbox.items[0].text, "Bienvenue sur Astro-Go !");
+        sprintf(tab->listbox.items[0].text, "%s", _("Welcome to Astro-Go!"));
         sprintf(tab->listbox.items[1].text, " ");
         sprintf(tab->listbox.items[2].text, _("You have no %s games"), book->name);
         sprintf(tab->listbox.items[3].text, " ");
@@ -291,6 +291,6 @@ bool bookmark_remove(book_type_t book_type, const retro_file_t *file)
 
 void bookmarks_init(void)
 {
-    book_init(BOOK_TYPE_FAVORITE, "favorite", "Favoris", 2000);
-    book_init(BOOK_TYPE_RECENT, "recent", "Récents", 100);
+    book_init(BOOK_TYPE_FAVORITE, "favorite", _("Favorites"), 2000);
+    book_init(BOOK_TYPE_RECENT, "recent", _("Recent"), 100);
 }

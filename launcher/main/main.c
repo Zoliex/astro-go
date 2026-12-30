@@ -913,7 +913,7 @@ void app_main(void)
     gui_init(app->isColdBoot);
     applications_init();
     bookmarks_init();
-    gui_add_tab("settings", "Paramètres & Options", NULL, NULL);
+    gui_add_tab("settings", _("Settings"), NULL, NULL);
     ble_companion_init();
     rg_gui_set_dialog_tick_cb(&ble_dialog_tick_cb);
 

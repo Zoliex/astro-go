@@ -59,7 +59,7 @@ Use `python3` on Linux/macOS and `python` on Windows.
 ## 4. Direct Flash with `esptool`
 
 ```bash
-esptool.py --chip esp32s3 -p /dev/ttyACM0 -b 460800 write_flash --flash_size detect 0x0 astro-go_1.2.0_astro-go.img
+esptool.py --chip esp32s3 -p /dev/ttyACM0 -b 460800 write_flash --flash_size detect 0x0 astro-go_1.2.1_astro-go.img
 ```
 
 ---

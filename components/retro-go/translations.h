@@ -1288,4 +1288,129 @@ static const char *translations[][RG_LANG_MAX] =
         [RG_LANG_FR] = "Échec de la capture",
         [RG_LANG_DE] = "Screenshot fehlgeschlagen",
     },
+    {
+        [RG_LANG_EN] = "All games",
+        [RG_LANG_FR] = "Tous les jeux",
+        [RG_LANG_DE] = "Alle Spiele",
+    },
+    {
+        [RG_LANG_EN] = "Favorites",
+        [RG_LANG_FR] = "Favoris",
+        [RG_LANG_DE] = "Favoriten",
+    },
+    {
+        [RG_LANG_EN] = "Recent",
+        [RG_LANG_FR] = "Récents",
+        [RG_LANG_DE] = "Zuletzt",
+    },
+    {
+        [RG_LANG_EN] = "ALL",
+        [RG_LANG_FR] = "TOUS",
+        [RG_LANG_DE] = "ALLE",
+    },
+    {
+        [RG_LANG_EN] = "Select",
+        [RG_LANG_FR] = "Choisir",
+        [RG_LANG_DE] = "Wählen",
+    },
+    {
+        [RG_LANG_EN] = "Open",
+        [RG_LANG_FR] = "Ouvrir",
+        [RG_LANG_DE] = "Öffnen",
+    },
+    {
+        [RG_LANG_EN] = "No games",
+        [RG_LANG_FR] = "Aucun jeu",
+        [RG_LANG_DE] = "Keine Spiele",
+    },
+    {
+        [RG_LANG_EN] = "No games found",
+        [RG_LANG_FR] = "Aucun jeu trouvé",
+        [RG_LANG_DE] = "Keine Spiele gefunden",
+    },
+    {
+        [RG_LANG_EN] = "Play",
+        [RG_LANG_FR] = "Jouer",
+        [RG_LANG_DE] = "Spielen",
+    },
+    {
+        [RG_LANG_EN] = "Search",
+        [RG_LANG_FR] = "Chercher",
+        [RG_LANG_DE] = "Suchen",
+    },
+    {
+        [RG_LANG_EN] = "Search...",
+        [RG_LANG_FR] = "Rechercher...",
+        [RG_LANG_DE] = "Suchen...",
+    },
+    {
+        [RG_LANG_EN] = "SEARCH A GAME",
+        [RG_LANG_FR] = "RECHERCHER UN JEU",
+        [RG_LANG_DE] = "SPIEL SUCHEN",
+    },
+    {
+        [RG_LANG_EN] = "No results",
+        [RG_LANG_FR] = "Aucun résultat",
+        [RG_LANG_DE] = "Keine Ergebnisse",
+    },
+    {
+        [RG_LANG_EN] = "Clear",
+        [RG_LANG_FR] = "Effacer",
+        [RG_LANG_DE] = "Löschen",
+    },
+    {
+        [RG_LANG_EN] = "Clear search",
+        [RG_LANG_FR] = "Effacer recherche",
+        [RG_LANG_DE] = "Suche löschen",
+    },
+    {
+        [RG_LANG_EN] = "Edit",
+        [RG_LANG_FR] = "Modif",
+        [RG_LANG_DE] = "Ändern",
+    },
+    {
+        [RG_LANG_EN] = "Back",
+        [RG_LANG_FR] = "Retour",
+        [RG_LANG_DE] = "Zurück",
+    },
+    {
+        [RG_LANG_EN] = "No preview",
+        [RG_LANG_FR] = "Aucun aperçu",
+        [RG_LANG_DE] = "Keine Vorschau",
+    },
+    {
+        [RG_LANG_EN] = "Type",
+        [RG_LANG_FR] = "Taper",
+        [RG_LANG_DE] = "Tippen",
+    },
+    {
+        [RG_LANG_EN] = "Empty",
+        [RG_LANG_FR] = "Vider",
+        [RG_LANG_DE] = "Leeren",
+    },
+    {
+        [RG_LANG_EN] = "OK",
+        [RG_LANG_FR] = "Valider",
+        [RG_LANG_DE] = "OK",
+    },
+    {
+        [RG_LANG_EN] = "Menu",
+        [RG_LANG_FR] = "Menu",
+        [RG_LANG_DE] = "Menü",
+    },
+    {
+        [RG_LANG_EN] = "Welcome to Astro-Go!",
+        [RG_LANG_FR] = "Bienvenue sur Astro-Go !",
+        [RG_LANG_DE] = "Willkommen bei Astro-Go!",
+    },
+    {
+        [RG_LANG_EN] = "Press A",
+        [RG_LANG_FR] = "Appuyez sur A",
+        [RG_LANG_DE] = "Drücke A",
+    },
+    {
+        [RG_LANG_EN] = "Starting",
+        [RG_LANG_FR] = "Démarrage",
+        [RG_LANG_DE] = "Starten",
+    },
 };

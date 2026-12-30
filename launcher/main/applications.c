@@ -840,7 +840,7 @@ static void all_games_tab_refresh(tab_t *tab)
     else
     {
         gui_resize_list(tab, 4);
-        sprintf(tab->listbox.items[0].text, "Aucun jeu trouve");
+        sprintf(tab->listbox.items[0].text, "%s", _("No games found"));
         sprintf(tab->listbox.items[1].text, " ");
         sprintf(tab->listbox.items[2].text, "Copiez vos ROMs dans /sd/roms/");
         sprintf(tab->listbox.items[3].text, " ");
@@ -969,7 +969,7 @@ void applications_refresh_empty_flags(void)
 
 void applications_init(void)
 {
-    gui_add_tab("all", "Tous les jeux", NULL, all_games_event_handler);
+    gui_add_tab("all", _("All games"), NULL, all_games_event_handler);
 
     application("Nintendo Entertainment System", "nes", "nes fc fds nsf zip", "retro-core", 16);
     application("Super Nintendo", "snes", "smc sfc zip", "retro-core", 0);

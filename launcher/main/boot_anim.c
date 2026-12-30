@@ -560,6 +560,7 @@ static const glyph5x7_t font5x7[] = {
     {'Z',  {0x1F, 0x01, 0x02, 0x04, 0x08, 0x10, 0x1F}},
     {'_',  {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x1F}},
     {'a',  {0x00, 0x00, 0x0E, 0x01, 0x0F, 0x11, 0x0F}},
+    {0xE4, {0x0A, 0x00, 0x0E, 0x01, 0x0F, 0x11, 0x0F}}, // 'ä'
     {'b',  {0x10, 0x10, 0x1E, 0x11, 0x11, 0x11, 0x1E}},
     {'c',  {0x00, 0x00, 0x0E, 0x10, 0x10, 0x10, 0x0E}},
     {'d',  {0x01, 0x01, 0x0F, 0x11, 0x11, 0x11, 0x0F}},
@@ -575,12 +576,14 @@ static const glyph5x7_t font5x7[] = {
     {'m',  {0x00, 0x00, 0x1A, 0x15, 0x15, 0x15, 0x15}},
     {'n',  {0x00, 0x00, 0x1E, 0x11, 0x11, 0x11, 0x11}},
     {'o',  {0x00, 0x00, 0x0E, 0x11, 0x11, 0x11, 0x0E}},
+    {0xF6, {0x0A, 0x00, 0x0E, 0x11, 0x11, 0x11, 0x0E}}, // 'ö'
     {'p',  {0x00, 0x00, 0x1E, 0x11, 0x1E, 0x10, 0x10}},
     {'q',  {0x00, 0x00, 0x0F, 0x11, 0x0F, 0x01, 0x01}},
     {'r',  {0x00, 0x00, 0x16, 0x19, 0x10, 0x10, 0x10}},
     {'s',  {0x00, 0x00, 0x0F, 0x10, 0x0E, 0x01, 0x1E}},
     {'t',  {0x08, 0x08, 0x1C, 0x08, 0x08, 0x09, 0x06}},
     {'u',  {0x00, 0x00, 0x11, 0x11, 0x11, 0x13, 0x0D}},
+    {0xFC, {0x0A, 0x00, 0x11, 0x11, 0x11, 0x13, 0x0D}}, // 'ü'
     {'v',  {0x00, 0x00, 0x11, 0x11, 0x11, 0x0A, 0x04}},
     {'w',  {0x00, 0x00, 0x11, 0x11, 0x15, 0x15, 0x0A}},
     {'x',  {0x00, 0x00, 0x11, 0x0A, 0x04, 0x0A, 0x11}},
@@ -601,15 +604,38 @@ static const uint8_t *find_glyph(uint8_t c)
 static void draw_text_1x_outlined_pos_alpha(uint16_t *fb, int x, int y, const char *str,
                                             uint16_t fg_be, uint16_t outline_be, int alpha256, bool centered)
 {
-    if (alpha256 <= 0)
+    if (alpha256 <= 0 || !str)
         return;
-    int len = (int)strlen(str);
+
+    // Decode UTF-8 Latin-1 (e.g. 'é' = C3 A9, 'ä' = C3 A4, 'ö' = C3 B6, 'ü' = C3 BC) into single glyph codes
+    uint8_t glyphs[64];
+    int len = 0;
+    for (const uint8_t *p = (const uint8_t *)str; *p && len < (int)sizeof(glyphs); )
+    {
+        if (p[0] == 0xC3 && (p[1] & 0xC0) == 0x80)
+        {
+            glyphs[len++] = (uint8_t)(0xC0 | (p[1] & 0x3F));
+            p += 2;
+        }
+        else if (p[0] == 0xC2 && (p[1] & 0xC0) == 0x80)
+        {
+            glyphs[len++] = p[1];
+            p += 2;
+        }
+        else
+        {
+            glyphs[len++] = *p++;
+        }
+    }
+    if (len <= 0)
+        return;
+
     int x0 = centered ? (CW - (len * 6 - 1)) / 2 : x;
 
     // Pass 1: crisp 1px borderless dark outline + subtle bottom-right drop shadow
     for (int i = 0; i < len; ++i)
     {
-        const uint8_t *rows = find_glyph((uint8_t)str[i]);
+        const uint8_t *rows = find_glyph(glyphs[i]);
         int gx = x0 + i * 6;
         for (int r = 0; r < 7; ++r)
         {
@@ -631,7 +657,7 @@ static void draw_text_1x_outlined_pos_alpha(uint16_t *fb, int x, int y, const ch
     // Pass 2: vibrant foreground glyphs
     for (int i = 0; i < len; ++i)
     {
-        const uint8_t *rows = find_glyph((uint8_t)str[i]);
+        const uint8_t *rows = find_glyph(glyphs[i]);
         int gx = x0 + i * 6;
         for (int r = 0; r < 7; ++r)
             for (int c = 0; c < 5; ++c)
@@ -1407,7 +1433,7 @@ void boot_anim_play(void)
 
         // Crisp floating borderless outlined "Appuyez sur A" pulsing white <-> warm gold
         uint16_t prompt_col = ((idle_ms / 420) & 1) ? c_gold : c_white;
-        draw_text_1x_outlined(canvas, 101, "Appuyez sur A", prompt_col, c_black);
+        draw_text_1x_outlined(canvas, 101, _("Press A"), prompt_col, c_black);
 
         upscale_and_push(canvas, fb320, 256);
         if (replay_fade_pending)
@@ -1770,7 +1796,7 @@ void boot_anim_play(void)
             if (a_ms >= 8250)
             {
                 int spin_alpha = RG_MIN(256, ((a_ms - 8250) * 256) / 500);
-                draw_text_1x_outlined_alpha(canvas, 58, "D\xE9marrage", c_white, c_black, spin_alpha);
+                draw_text_1x_outlined_alpha(canvas, 58, _("Starting"), c_white, c_black, spin_alpha);
                 draw_spinner_12_alpha(canvas, CW / 2, 82, 9, ((a_ms - 8250) / 85) % 12, spin_alpha);
                 draw_text_1x_outlined_alpha(canvas, 109, ver_str, c_silver, c_black, spin_alpha);
             }
