@@ -1,3 +1,15 @@
+# Astro-Go 1.2.0 (2026-12-30)
+
+- **English-Only `astro-go flasher` (`astro_studio.py`)**:
+  - Translated the entire PySide6 GUI (labels, dialogs, tooltips, `KB`/`MB` formatting, status messages, logs, and Linux serial hints) to English.
+  - Refreshed `assets/ui/preview_flasher.png` and updated `docs/ASTRO_FLASHER_GUIDE.md`.
+- **Firmware Language Provisioning**:
+  - Added a **`Firmware language`** selector in Step 2 of `astro-go flasher`, dynamically listing all languages compiled into the firmware (`rg_localization.h` / `translations.h`: `English (en)`, `Français (fr)`, `Deutsch (de)`).
+  - Added `--lang` and `set-lang` to `rg_tool.py` with safe NVS read-and-merge so updating the language never overwrites `astro/serial` (and vice versa).
+  - Added NVS boot language support in `rg_system.c` and `rg_gui.c`: applies `astro/lang` + `astro/lang_pending=1` on the next boot, syncs to `/sd/retro-go/config/settings.json` once the SD card is mounted, clears `lang_pending`, and stays changeable anytime on the console (`Settings → System & Advanced → Language`).
+  - Added **`NVS Language`** readout to the **Board Config** dialog in `astro-go flasher`.
+
+
 # Astro-Go 1.1.0 (2026-12-30)
 
 - **Fast `L + R` Options & Screenshot Menu**:

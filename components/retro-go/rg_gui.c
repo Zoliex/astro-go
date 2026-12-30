@@ -139,8 +139,20 @@ void rg_gui_init(void)
     gui_update_geometry();
     gui.show_clock = rg_settings_get_boolean(NS_GLOBAL, SETTING_CLOCK, false);
     gui.show_battery_pct = rg_settings_get_boolean(NS_GLOBAL, SETTING_BATTERY_PCT, false);
-    if (!rg_gui_set_language_id(rg_settings_get_number(NS_GLOBAL, SETTING_LANGUAGE, RG_LANG_DEFAULT)))
+    int nvs_lang = rg_system_get_default_lang();
+    int fallback_lang = (nvs_lang >= 0 && nvs_lang < RG_LANG_MAX) ? nvs_lang : RG_LANG_DEFAULT;
+    int lang_id = (int)rg_settings_get_number(NS_GLOBAL, SETTING_LANGUAGE, fallback_lang);
+    if (nvs_lang >= 0 && nvs_lang < RG_LANG_MAX && rg_system_consume_pending_lang(rg_storage_ready()))
+    {
+        lang_id = nvs_lang;
+        rg_gui_set_language_id(lang_id);
+        if (rg_storage_ready())
+            rg_settings_commit();
+    }
+    else if (!rg_gui_set_language_id(lang_id))
+    {
         rg_gui_set_language_id(0);
+    }
     if (!rg_gui_set_font(rg_settings_get_number(NS_GLOBAL, SETTING_FONTTYPE, RG_FONT_DEFAULT)))
         rg_gui_set_font(0);
     rg_gui_set_theme(rg_settings_get_string(NS_GLOBAL, SETTING_THEME, NULL));

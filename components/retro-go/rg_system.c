@@ -97,6 +97,8 @@ static volatile bool usb_msc_active = false;
 static bool usb_data_connected = false;
 static bool usb_sof_initialized = false;
 static char device_serial[48] = "";
+static int device_default_lang = -1;
+static bool device_lang_pending = false;
 
 static void load_device_serial(void)
 {
@@ -124,6 +126,12 @@ static void load_device_serial(void)
             size_t len = sizeof(nvs_id);
             if (nvs_get_str(h, "serial", nvs_id, &len) != ESP_OK)
                 nvs_id[0] = '\0';
+            uint8_t lang_val = 0;
+            if (nvs_get_u8(h, "lang", &lang_val) == ESP_OK)
+                device_default_lang = (int)lang_val;
+            uint8_t pending_val = 0;
+            if (nvs_get_u8(h, "lang_pending", &pending_val) == ESP_OK && pending_val != 0)
+                device_lang_pending = true;
             nvs_close(h);
         }
     }
@@ -160,6 +168,33 @@ static void load_device_serial(void)
 const char *rg_system_get_serial(void)
 {
     return device_serial;
+}
+
+int rg_system_get_default_lang(void)
+{
+    return device_default_lang;
+}
+
+bool rg_system_consume_pending_lang(bool clear_nvs)
+{
+    if (!device_lang_pending)
+        return false;
+    device_lang_pending = false;
+#ifdef ESP_PLATFORM
+    if (clear_nvs)
+    {
+        nvs_handle_t h;
+        if (nvs_open("astro", NVS_READWRITE, &h) == ESP_OK)
+        {
+            nvs_set_u8(h, "lang_pending", 0);
+            nvs_commit(h);
+            nvs_close(h);
+        }
+    }
+#else
+    (void)clear_nvs;
+#endif
+    return true;
 }
 static uint32_t usb_last_sof = 0;
 static int64_t usb_last_sof_change_us = 0;

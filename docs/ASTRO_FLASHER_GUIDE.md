@@ -68,13 +68,14 @@ If your ESP-IDF installation lives elsewhere, click **Settings** in the header t
 
 > If the flash is empty, the app automatically switches to **First initialization** mode and selects all 5 firmware partitions.
 
-### Step 2 — Choose Firmware Partitions
+### Step 2 — Choose Firmware Partitions & Language
 - Toggle any subset of `launcher`, `retro-core`, `prboom-go`, `gwenesis`, `fmsx` (quick buttons: **Launcher only** / **All**).
+- Pick the **Firmware language** to provision on the board (`Keep current`, or any language compiled into the firmware such as `English (en)`, `Français (fr)`, `Deutsch (de)`). The selected language is written safely to NVS (`astro/lang` + `astro/lang_pending=1`) without erasing the serial number, applied automatically on the next boot, synced to `/sd/retro-go/config/settings.json`, and **can always be changed later directly on the console** under **Settings → System & Advanced → Language**.
 - Enable **Rebuild before upload** to compile via `rg_tool.py` before flashing; otherwise existing `<app>/build/<app>.bin` files are flashed directly.
 
 ### Step 3 — Upload
-- **Upload**: flashes only the selected partitions without touching other partitions or NVS (unless a new PCB SN is entered).
-- **Virgin install / First initialization**: builds and flashes the complete image at `0x0` (bootloader + partition table + all 5 apps + optional NVS serial).
+- **Upload**: flashes only the selected partitions without touching other partitions or NVS (unless a new PCB SN or Firmware language is selected).
+- **Virgin install / First initialization**: builds and flashes the complete image at `0x0` (bootloader + partition table + all 5 apps + optional NVS serial and language).
 - **Cancel**: cleanly terminates the running task (`taskkill /F /T` on Windows, `killpg` on Linux/macOS).
 
 ---
@@ -82,9 +83,13 @@ If your ESP-IDF installation lives elsewhere, click **Settings** in the header t
 ## 4. Board Config Dialog
 
 Available in the header whenever a board is connected:
-- Hardware summary (port, chip, MAC, ESP SN, firmware version, ESP-IDF version).
+- Hardware summary (port, chip, MAC, ESP SN, **NVS language**, firmware version, ESP-IDF version).
 - **Segmented Flash usage bar** with per-partition tooltips and legend.
-- **Edit PCB SN (NVS)**: writes only the NVS partition (`astro/serial`) via `rg_tool.py set-serial`.
+- **Edit PCB SN (NVS)**: writes the NVS partition (`astro/serial`) via `rg_tool.py set-serial` while preserving the stored language.
+- **CLI Language Provisioning**: you can also update only the initial firmware language from the command line without touching the serial number:
+  ```bash
+  python3 rg_tool.py --target astro-go --port <PORT> --lang fr set-lang
+  ```
 - **Refresh (Read)**: re-reads flash metadata from the board.
 - **Restart**: triggers a hardware RTS reset.
 - **Erase Flash & SPIFFS**: performs a full `esptool erase_flash` (with confirmation prompt).

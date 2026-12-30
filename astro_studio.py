@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""AstroGO Flasher — Interface cross-platform (Windows / Linux / macOS) en 3 étapes."""
+"""astro-go flasher — Cross-platform 3-step GUI (Windows / Linux / macOS)."""
 
 import ast
 import ctypes
@@ -110,6 +110,7 @@ FLASH_SIZE_RE = re.compile(r"(?:Detected|Auto-detected)\s+flash\s+size:\s*(\d+)\
 NINJA_RE = re.compile(r"\[(\d+)/(\d+)\]")
 PCT_RE = re.compile(r"\((\d{1,3})\s*%\)")
 NVS_SERIAL_LINE_RE = re.compile(r"astro\s*:\s*serial\s*=\s*(.+)$")
+NVS_LANG_LINE_RE = re.compile(r"astro\s*:\s*lang\s*=\s*(\d+)")
 
 ESP_APP_DESC_MAGIC = 0xABCD5432
 DUMP_START_ADDR = 0x8000
@@ -210,6 +211,7 @@ def default_config() -> dict:
         "last_port": "",
         "last_baud": "921600",
         "last_target": "astro-go",
+        "last_lang": "",
     }
 
 
@@ -278,8 +280,51 @@ def list_targets() -> list[str]:
     return targets or ["astro-go"]
 
 
+def detect_firmware_languages() -> list[tuple[str, int, str]]:
+    """Return [(code, lang_id, display_name), ...] parsed from rg_localization.h & translations.h."""
+    fallback = [("en", 0, "English"), ("fr", 1, "Français"), ("de", 2, "Deutsch")]
+    loc_h = ROOT_DIR / "components" / "retro-go" / "rg_localization.h"
+    trans_h = ROOT_DIR / "components" / "retro-go" / "translations.h"
+    if not loc_h.exists():
+        return fallback
+    try:
+        loc_txt = loc_h.read_text(encoding="utf-8", errors="replace")
+        enum_m = re.search(r"typedef\s+enum\s*\{([^}]*)\}\s*rg_language_t\s*;", loc_txt, re.S)
+        if not enum_m:
+            return fallback
+        entries: list[tuple[str, int]] = []
+        next_id = 0
+        for raw_line in enum_m.group(1).splitlines():
+            line = re.sub(r"//.*", "", raw_line).strip()
+            if not line:
+                continue
+            m = re.match(r"RG_LANG_([A-Z0-9_]+)\s*(?:=\s*(\d+))?\s*,?", line)
+            if not m:
+                continue
+            code = m.group(1).lower()
+            if code == "max":
+                break
+            if m.group(2) is not None:
+                next_id = int(m.group(2))
+            entries.append((code, next_id))
+            next_id += 1
+        if not entries:
+            return fallback
+
+        names: dict[str, str] = {}
+        if trans_h.exists():
+            trans_txt = trans_h.read_text(encoding="utf-8", errors="replace")
+            arr_m = re.search(r"language_names\s*\[[^\]]*\]\s*=\s*\{([^}]*)\}", trans_txt, re.S)
+            if arr_m:
+                for nm in re.finditer(r'\[RG_LANG_([A-Z0-9_]+)\]\s*=\s*"([^"]+)"', arr_m.group(1)):
+                    names[nm.group(1).lower()] = nm.group(2)
+        return [(code, lid, names.get(code, code.upper())) for code, lid in entries]
+    except OSError:
+        return fallback
+
+
 def parse_nvs_serial_line(line: str) -> str:
-    """Parse une ligne NVS `astro:serial = ...` (ex: `b'RGC2\\x00'`) et retourne le SN propre."""
+    """Parse an NVS line `astro:serial = ...` (e.g. `b'RGC001\\x00'`) and return the clean SN."""
     m = NVS_SERIAL_LINE_RE.search(line or "")
     if not m:
         return ""
@@ -335,9 +380,9 @@ def app_bin_size_kb(app_name: str) -> int | None:
 def format_size_human(num_bytes: int) -> str:
     n = max(0, int(num_bytes or 0))
     if n < 1024 * 1024:
-        return f"{round(n / 1024)} Ko"
+        return f"{round(n / 1024)} KB"
     mb = n / (1024 * 1024)
-    return f"{mb:.1f} Mo".replace(".", ",")
+    return f"{mb:.1f} MB"
 
 
 def partition_color(name: str, ptype: int = 0, subtype: int = 0) -> str:
@@ -389,10 +434,10 @@ def build_flash_segments(partitions: list[dict], flash_size_mb: int = 0) -> dict
 
     if sys_bytes > 0:
         segments.insert(0, {
-            "label": "Système / NVS",
+            "label": "System / NVS",
             "size": sys_bytes,
             "color": partition_color("nvs", 1, 2),
-            "tooltip": f"Système / NVS — {format_size_human(sys_bytes)}\n" + ", ".join(sys_parts),
+            "tooltip": f"System / NVS — {format_size_human(sys_bytes)}\n" + ", ".join(sys_parts),
         })
 
     if flash_size_mb and flash_size_mb > 0:
@@ -409,7 +454,7 @@ def build_flash_segments(partitions: list[dict], flash_size_mb: int = 0) -> dict
     used_pct = (used_bytes * 100.0 / total_bytes) if total_bytes > 0 else 0.0
     for seg in segments:
         pct = (seg["size"] * 100.0 / total_bytes) if total_bytes > 0 else 0.0
-        seg["tooltip"] = f"{seg['tooltip']} ({pct:.1f} %)".replace(".", ",")
+        seg["tooltip"] = f"{seg['tooltip']} ({pct:.1f}%)"
 
     return {
         "total_bytes": total_bytes,
@@ -436,7 +481,7 @@ def detect_serial_ports() -> list[dict]:
     for p in raw_ports:
         vid = p.vid or 0
         pid = p.pid or 0
-        desc = p.description or "Port série"
+        desc = p.description or "Serial port"
         hwid = p.hwid or ""
         is_esp = (
             (vid == 0x303A)
@@ -453,7 +498,7 @@ def detect_serial_ports() -> list[dict]:
         if esp_sn:
             label += f" ({esp_sn})"
         if is_msc:
-            label += " (Mode Clé USB)"
+            label += " (USB Drive Mode)"
         result.append({
             "device": p.device,
             "description": desc,
@@ -561,7 +606,7 @@ def set_windows_titlebar_theme(hwnd: int, is_dark: bool) -> None:
 
 def reset_esp32_rts(port: str, baudrate: int = 115200) -> None:
     if not HAS_PYSERIAL:
-        raise RuntimeError("Module pyserial indisponible.")
+        raise RuntimeError("Missing 'pyserial' module.")
     with serial.Serial(port, baudrate, timeout=0.2) as ser:
         ser.dtr = False
         ser.rts = True
@@ -915,10 +960,10 @@ class FlashUsageBar(QWidget):
             free_bytes = max(0, int(self._data.get("free_bytes") or 0))
             if x < w and free_bytes > 0:
                 free_pct = free_bytes * 100.0 / total
-                tip = f"Espace libre — {format_size_human(free_bytes)} ({free_pct:.1f} %)".replace(".", ",")
+                tip = f"Free space — {format_size_human(free_bytes)} ({free_pct:.1f}%)"
                 self._hit_rects.append((x, w, tip))
         else:
-            self._hit_rects.append((0.0, w, "Usage flash non lu — cliquez sur Actualiser"))
+            self._hit_rects.append((0.0, w, "Flash usage not read — click Refresh"))
 
         p.setClipping(False)
         p.setPen(QPen(QColor(pal["border"]), 1.0))
@@ -1444,6 +1489,7 @@ class CommandWorker(QThread):
             "chip": "",
             "flash_size_mb": 0,
             "nvs_serial": "",
+            "nvs_lang": None,
             "dump": {},
             "cancelled": False,
         }
@@ -1500,6 +1546,9 @@ class CommandWorker(QThread):
                         parsed_sn = parse_nvs_serial_line(s)
                         if parsed_sn:
                             result["nvs_serial"] = parsed_sn
+                        m_lang = NVS_LANG_LINE_RE.search(s)
+                        if m_lang:
+                            result["nvs_lang"] = int(m_lang.group(1))
 
                         m_ninja = NINJA_RE.search(s)
                         if m_ninja:
@@ -1524,7 +1573,7 @@ class CommandWorker(QThread):
                         if IS_LINUX and not perm_hint_shown and ("permission denied" in low or "permissionerror" in low):
                             perm_hint_shown = True
                             self.log_line.emit(
-                                "Astuce Linux : ajoutez votre utilisateur au groupe dialout/uucp (ex. sudo usermod -aG dialout $USER) puis reconnectez-vous.",
+                                "Linux tip: add your user to dialout/uucp (e.g. sudo usermod -aG dialout $USER), then log out and back in.",
                                 "warn",
                             )
 
@@ -1535,14 +1584,14 @@ class CommandWorker(QThread):
                         ok = False
                         break
                     if rc != 0:
-                        self.log_line.emit(f"Échec (code {rc}) : {label}", "err")
+                        self.log_line.emit(f"Failed (exit code {rc}): {label}", "err")
                         ok = False
                         break
                 except Exception as exc:
                     with self._lock:
                         self._proc = None
                     if not self.cancelled:
-                        self.log_line.emit(f"Erreur d'exécution : {exc}", "err")
+                        self.log_line.emit(f"Execution error: {exc}", "err")
                     ok = False
                     break
 
@@ -1551,7 +1600,7 @@ class CommandWorker(QThread):
                     raw_dump = self.dump_path.read_bytes()
                     result["dump"] = parse_board_dump(raw_dump, DUMP_START_ADDR)
                 except OSError as exc:
-                    self.log_line.emit(f"Impossible de lire le dump flash : {exc}", "warn")
+                    self.log_line.emit(f"Unable to read flash dump: {exc}", "warn")
         finally:
             result["cancelled"] = self._cancelled
             for path in self.cleanup_paths:
@@ -1571,7 +1620,7 @@ class BoardConfigDialog(QDialog):
     def __init__(self, win: "AstroFlasherWindow"):
         super().__init__(win)
         self.win = win
-        self.setWindowTitle("Configuration de la carte")
+        self.setWindowTitle("Board Configuration")
         self.setMinimumWidth(480)
         self.setModal(False)
         screen = win.screen() or QGuiApplication.primaryScreen()
@@ -1583,7 +1632,7 @@ class BoardConfigDialog(QDialog):
         lay.setContentsMargins(16, 16, 16, 16)
         lay.setSpacing(11)
 
-        # Bloc infos
+        # Board info block
         card_info = QFrame()
         card_info.setObjectName("card")
         fl = QFormLayout(card_info)
@@ -1595,18 +1644,20 @@ class BoardConfigDialog(QDialog):
         self.lbl_chip = self._make_val()
         self.lbl_mac = self._make_val(mono=True)
         self.lbl_esp_sn = self._make_val(mono=True)
+        self.lbl_nvs_lang = self._make_val()
         self.lbl_fw = self._make_val()
         self.lbl_idf = self._make_val()
 
-        fl.addRow("Port :", self.lbl_port)
-        fl.addRow("Puce :", self.lbl_chip)
-        fl.addRow("Adresse MAC :", self.lbl_mac)
-        fl.addRow("SN Carte (ESP) :", self.lbl_esp_sn)
-        fl.addRow("Firmware carte :", self.lbl_fw)
-        fl.addRow("Build / IDF :", self.lbl_idf)
+        fl.addRow("Port:", self.lbl_port)
+        fl.addRow("Chip:", self.lbl_chip)
+        fl.addRow("MAC Address:", self.lbl_mac)
+        fl.addRow("Board SN (ESP):", self.lbl_esp_sn)
+        fl.addRow("NVS Language:", self.lbl_nvs_lang)
+        fl.addRow("Firmware:", self.lbl_fw)
+        fl.addRow("Build / IDF:", self.lbl_idf)
         lay.addWidget(card_info)
 
-        # Bloc usage Flash (barre segmentée multicolore + légende)
+        # Flash usage block (segmented color bar + legend)
         card_flash = QFrame()
         card_flash.setObjectName("card")
         fll = QVBoxLayout(card_flash)
@@ -1614,7 +1665,7 @@ class BoardConfigDialog(QDialog):
         fll.setSpacing(8)
 
         fh = QHBoxLayout()
-        t_fl = QLabel("Usage Flash")
+        t_fl = QLabel("Flash Usage")
         t_fl.setObjectName("stepTitle")
         self.lbl_flash_summary = QLabel("—")
         self.lbl_flash_summary.setObjectName("muted")
@@ -1632,13 +1683,13 @@ class BoardConfigDialog(QDialog):
         fll.addLayout(self.legend_grid)
         lay.addWidget(card_flash)
 
-        # Bloc édition SN PCB (NVS)
+        # PCB SN (NVS) editor block
         card_sn = QFrame()
         card_sn.setObjectName("card")
         sl = QVBoxLayout(card_sn)
         sl.setContentsMargins(14, 11, 14, 11)
         sl.setSpacing(8)
-        t_sn = QLabel("Éditer le SN du PCB (NVS)")
+        t_sn = QLabel("Edit PCB SN (NVS)")
         t_sn.setObjectName("stepTitle")
         sl.addWidget(t_sn)
 
@@ -1647,9 +1698,9 @@ class BoardConfigDialog(QDialog):
         self.edit_sn = QLineEdit()
         self.edit_sn.setObjectName("serialEdit")
         self.edit_sn.setFixedHeight(34)
-        self.edit_sn.setPlaceholderText("ex: RGC001")
+        self.edit_sn.setPlaceholderText("e.g. RGC001")
         self.edit_sn.textChanged.connect(self._update_preview)
-        self.btn_write_sn = QPushButton("Écrire le SN seul")
+        self.btn_write_sn = QPushButton("Write SN only")
         self.btn_write_sn.setObjectName("btnPrimary")
         self.btn_write_sn.setFixedHeight(34)
         self.btn_write_sn.clicked.connect(self._on_write_sn)
@@ -1663,19 +1714,19 @@ class BoardConfigDialog(QDialog):
         sl.addWidget(self.lbl_sn_preview)
         lay.addWidget(card_sn)
 
-        # Actions (ligne 1 : maintenance + clean isolé ; ligne 2 : annuler / fermer)
+        # Actions (row 1: maintenance + isolated erase; row 2: cancel / close)
         act1 = QHBoxLayout()
         act1.setSpacing(8)
-        self.btn_refresh = QPushButton("Actualiser (Lire)")
+        self.btn_refresh = QPushButton("Refresh (Read)")
         self.btn_refresh.setFixedHeight(32)
         self.btn_refresh.clicked.connect(self.win._action_read_board)
-        self.btn_reset = QPushButton("Redémarrer")
+        self.btn_reset = QPushButton("Restart")
         self.btn_reset.setFixedHeight(32)
         self.btn_reset.clicked.connect(self.win._action_reset_board)
-        self.btn_erase = QPushButton("Effacer Flash && SPIFFS")
+        self.btn_erase = QPushButton("Erase Flash && SPIFFS")
         self.btn_erase.setObjectName("btnDanger")
         self.btn_erase.setFixedHeight(32)
-        self.btn_erase.setToolTip("Efface complètement la puce flash : firmware, partitions, NVS et SPIFFS")
+        self.btn_erase.setToolTip("Completely erases the flash chip: firmware, partitions, NVS, and SPIFFS")
         self.btn_erase.clicked.connect(self.win._action_erase_flash)
         act1.addWidget(self.btn_refresh)
         act1.addWidget(self.btn_reset)
@@ -1685,14 +1736,14 @@ class BoardConfigDialog(QDialog):
 
         act2 = QHBoxLayout()
         act2.setSpacing(8)
-        self.btn_cancel_task = QPushButton("Annuler la tâche")
+        self.btn_cancel_task = QPushButton("Cancel task")
         self.btn_cancel_task.setObjectName("btnDanger")
         self.btn_cancel_task.setFixedHeight(32)
         self.btn_cancel_task.setVisible(False)
         self.btn_cancel_task.clicked.connect(self.win._stop_worker)
         act2.addWidget(self.btn_cancel_task)
         act2.addStretch()
-        btn_close = QPushButton("Fermer")
+        btn_close = QPushButton("Close")
         btn_close.setFixedHeight(32)
         btn_close.clicked.connect(self.close)
         act2.addWidget(btn_close)
@@ -1724,9 +1775,9 @@ class BoardConfigDialog(QDialog):
         ]
         if not items:
             txt = (
-                "Mémoire flash vide — lancez « Première initialisation »."
+                "Flash memory is empty — run \"First initialization\"."
                 if self.win.board_state.get("is_blank")
-                else "Lisez la carte pour afficher la répartition des partitions."
+                else "Read the board to display the partition layout."
             )
             lbl = QLabel(txt)
             lbl.setStyleSheet(f"color: {pal['muted']}; font-size: 8.3pt;")
@@ -1735,7 +1786,7 @@ class BoardConfigDialog(QDialog):
 
         free_bytes = max(0, int(usage.get("free_bytes") or 0))
         free_col = "#525252" if self.win.is_dark else "#D4D4D4"
-        items.append((free_col, f"Libre ({format_size_human(free_bytes)})"))
+        items.append((free_col, f"Free ({format_size_human(free_bytes)})"))
 
         cols = 3
         for idx, (color, text) in enumerate(items):
@@ -1765,11 +1816,16 @@ class BoardConfigDialog(QDialog):
         esp_sn = format_esp_sn(mac) or (port["esp_sn"] if port else "")
         self.lbl_mac.setText(mac or "—")
         self.lbl_esp_sn.setText(esp_sn or "—")
+        nvs_lang_id = state.get("nvs_lang")
+        if nvs_lang_id is not None:
+            self.lbl_nvs_lang.setText(self.win.lang_display_for_id(int(nvs_lang_id)))
+        else:
+            self.lbl_nvs_lang.setText("Default / Not set")
 
         dump = state.get("dump") or {}
         is_blank = bool(state.get("is_blank"))
         if is_blank:
-            self.lbl_fw.setText("Carte vierge (première initialisation)")
+            self.lbl_fw.setText("Blank board (first initialization)")
             self.lbl_idf.setText("—")
         elif dump.get("app_version") or dump.get("app_name"):
             fw_name = dump.get("app_name") or "firmware"
@@ -1782,20 +1838,20 @@ class BoardConfigDialog(QDialog):
                 parts_meta.append(f"IDF {dump['idf_ver']}")
             self.lbl_idf.setText(" • ".join(parts_meta) if parts_meta else "—")
         else:
-            self.lbl_fw.setText("Non lu — cliquez sur Actualiser")
+            self.lbl_fw.setText("Not read — click Refresh")
             self.lbl_idf.setText("—")
 
         parts = dump.get("partitions") or []
         usage = build_flash_segments(parts, int(state.get("flash_size_mb") or 0))
         self.flash_bar.set_data(usage, self.win.is_dark)
         if is_blank:
-            self.lbl_flash_summary.setText("Carte vierge (0 % utilisé)")
+            self.lbl_flash_summary.setText("Blank board (0% used)")
         elif parts:
             self.lbl_flash_summary.setText(
-                f"{format_size_human(usage['used_bytes'])} / {format_size_human(usage['total_bytes'])} ({round(usage['used_pct'])} %)"
+                f"{format_size_human(usage['used_bytes'])} / {format_size_human(usage['total_bytes'])} ({round(usage['used_pct'])}%)"
             )
         else:
-            self.lbl_flash_summary.setText("Non lu — cliquez sur Actualiser")
+            self.lbl_flash_summary.setText("Not read — click Refresh")
         self._populate_legend(usage)
 
         if not self.edit_sn.hasFocus():
@@ -1820,18 +1876,18 @@ class BoardConfigDialog(QDialog):
         busy = self.win._is_busy()
 
         if not sn:
-            self.lbl_sn_preview.setText("Entrez un SN (ex : RGC001) pour l'inscrire dans la partition NVS.")
+            self.lbl_sn_preview.setText("Enter a PCB SN (e.g. RGC001) to write it to the NVS partition.")
             self.lbl_sn_preview.setStyleSheet(f"color: {pal['muted']};")
             self.edit_sn.setStyleSheet("")
             self.btn_write_sn.setEnabled(False)
         elif not validate_serial(sn):
-            self.lbl_sn_preview.setText("Format invalide (1–31 car. : A-Z, a-z, 0-9, '.', '_', '-').")
+            self.lbl_sn_preview.setText("Invalid format (1–31 chars: A-Z, a-z, 0-9, '.', '_', '-').")
             self.lbl_sn_preview.setStyleSheet(f"color: {pal['err']}; font-weight: 600;")
             self.edit_sn.setStyleSheet(f"border: 1px solid {pal['err']};")
             self.btn_write_sn.setEnabled(False)
         else:
-            full = make_full_serial(sn, esp_sn) if esp_sn else f"{sn}-<SN_ESP>"
-            self.lbl_sn_preview.setText(f"SN complet : {full}")
+            full = make_full_serial(sn, esp_sn) if esp_sn else f"{sn}-<ESP_SN>"
+            self.lbl_sn_preview.setText(f"Full SN: {full}")
             self.lbl_sn_preview.setStyleSheet(f"color: {pal['accent_text']}; font-family: {MONO_FONT_CSS};")
             self.edit_sn.setStyleSheet("")
             self.btn_write_sn.setEnabled(connected and not busy)
@@ -1862,7 +1918,7 @@ class SettingsDialog(QDialog):
     def __init__(self, win: "AstroFlasherWindow"):
         super().__init__(win)
         self.win = win
-        self.setWindowTitle("Paramètres")
+        self.setWindowTitle("Settings")
         self.setMinimumWidth(510)
         self.setModal(True)
         screen = win.screen() or QGuiApplication.primaryScreen()
@@ -1881,41 +1937,41 @@ class SettingsDialog(QDialog):
         grid.setHorizontalSpacing(10)
         grid.setVerticalSpacing(10)
 
-        grid.addWidget(QLabel("Version firmware (VERSION) :"), 0, 0)
+        grid.addWidget(QLabel("Firmware version (VERSION):"), 0, 0)
         self.edit_version = QLineEdit(read_version_file())
         self.edit_version.setFixedHeight(32)
         grid.addWidget(self.edit_version, 0, 1, 1, 2)
 
-        grid.addWidget(QLabel("Cible (target) :"), 1, 0)
+        grid.addWidget(QLabel("Target:"), 1, 0)
         self.cb_target = QComboBox()
         self.cb_target.setFixedHeight(32)
         self.cb_target.addItems(list_targets())
         self.cb_target.setCurrentText(win.cfg.get("last_target", "astro-go"))
         grid.addWidget(self.cb_target, 1, 1, 1, 2)
 
-        grid.addWidget(QLabel("Vitesse (baud) :"), 2, 0)
+        grid.addWidget(QLabel("Baud rate:"), 2, 0)
         self.cb_baud = QComboBox()
         self.cb_baud.setFixedHeight(32)
         self.cb_baud.addItems(BAUD_RATES)
         self.cb_baud.setCurrentText(win.cfg.get("last_baud", "921600"))
         grid.addWidget(self.cb_baud, 2, 1, 1, 2)
 
-        grid.addWidget(QLabel("IDF_PATH :"), 3, 0)
+        grid.addWidget(QLabel("IDF_PATH:"), 3, 0)
         self.edit_idf_path = QLineEdit(win.cfg.get("idf_path", detect_default_idf_path()))
         self.edit_idf_path.setFixedHeight(32)
         self.edit_idf_path.setCursorPosition(0)
         self.edit_idf_path.textChanged.connect(self._update_idf_check)
-        b_p1 = QPushButton("Parcourir…")
+        b_p1 = QPushButton("Browse…")
         b_p1.setFixedHeight(32)
         b_p1.clicked.connect(lambda: self._browse(self.edit_idf_path))
         grid.addWidget(self.edit_idf_path, 3, 1)
         grid.addWidget(b_p1, 3, 2)
 
-        grid.addWidget(QLabel("IDF_TOOLS_PATH :"), 4, 0)
+        grid.addWidget(QLabel("IDF_TOOLS_PATH:"), 4, 0)
         self.edit_idf_tools = QLineEdit(win.cfg.get("idf_tools_path", detect_default_idf_tools_path()))
         self.edit_idf_tools.setFixedHeight(32)
         self.edit_idf_tools.setCursorPosition(0)
-        b_p2 = QPushButton("Parcourir…")
+        b_p2 = QPushButton("Browse…")
         b_p2.setFixedHeight(32)
         b_p2.clicked.connect(lambda: self._browse(self.edit_idf_tools))
         grid.addWidget(self.edit_idf_tools, 4, 1)
@@ -1937,10 +1993,10 @@ class SettingsDialog(QDialog):
         btns = QHBoxLayout()
         btns.setSpacing(8)
         btns.addStretch()
-        b_cancel = QPushButton("Annuler")
+        b_cancel = QPushButton("Cancel")
         b_cancel.setFixedHeight(32)
         b_cancel.clicked.connect(self.reject)
-        b_save = QPushButton("Enregistrer")
+        b_save = QPushButton("Save")
         b_save.setObjectName("btnPrimary")
         b_save.setFixedHeight(32)
         b_save.clicked.connect(self._save)
@@ -1951,7 +2007,7 @@ class SettingsDialog(QDialog):
         self._update_idf_check()
 
     def _browse(self, edit: QLineEdit) -> None:
-        d = QFileDialog.getExistingDirectory(self, "Choisir un dossier", edit.text() or str(ROOT_DIR))
+        d = QFileDialog.getExistingDirectory(self, "Choose a folder", edit.text() or str(ROOT_DIR))
         if d:
             edit.setText(d)
 
@@ -1960,22 +2016,22 @@ class SettingsDialog(QDialog):
         exp = idf_export_script(self.edit_idf_path.text().strip())
         if exp.exists():
             self.lbl_idf_icon.setPixmap(draw_ui_pixmap("check", pal["ok"], 15))
-            self.lbl_idf_status.setText(f"{exp.name} trouvé ({exp})")
+            self.lbl_idf_status.setText(f"{exp.name} found ({exp})")
             self.lbl_idf_status.setStyleSheet(f"color: {pal['ok']}; font-weight: 600;")
         else:
             self.lbl_idf_icon.setPixmap(draw_ui_pixmap("error", pal["err"], 15))
-            self.lbl_idf_status.setText(f"{exp.name} introuvable ({exp})")
+            self.lbl_idf_status.setText(f"{exp.name} not found ({exp})")
             self.lbl_idf_status.setStyleSheet(f"color: {pal['err']}; font-weight: 600;")
 
     def _save(self) -> None:
         ver = self.edit_version.text().strip()
         if not ver or any(ch in ver for ch in " \t\r\n/\\"):
-            QMessageBox.warning(self, "Version invalide", "Entrez une version sans espace ni slash (ex : 1.0.0-nightly).")
+            QMessageBox.warning(self, "Invalid version", "Enter a version without spaces or slashes (e.g. 1.1.0).")
             return
         try:
             write_version_file(ver)
         except OSError as exc:
-            QMessageBox.warning(self, "Erreur", f"Impossible d'écrire VERSION : {exc}")
+            QMessageBox.warning(self, "Error", f"Unable to write VERSION: {exc}")
             return
         self.win.cfg["last_target"] = self.cb_target.currentText()
         self.win.cfg["last_baud"] = self.cb_baud.currentText()
@@ -1992,11 +2048,12 @@ class SettingsDialog(QDialog):
 class AstroFlasherWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("AstroGO Flasher")
+        self.setWindowTitle("astro-go flasher")
         self.setWindowIcon(create_astro_a_icon())
         self.setMinimumSize(760, 480)
 
         self.cfg = load_config()
+        self.fw_languages: list[tuple[str, int, str]] = detect_firmware_languages()
         self.ports: list[dict] = []
         self._last_ports_sig: list[tuple[str, str, bool]] = []
         self.board_state: dict = {
@@ -2005,6 +2062,7 @@ class AstroFlasherWindow(QMainWindow):
             "chip": "",
             "flash_size_mb": 0,
             "nvs_serial": "",
+            "nvs_lang": None,
             "dump": {},
             "read_done": False,
             "is_blank": False,
@@ -2135,6 +2193,32 @@ class AstroFlasherWindow(QMainWindow):
 
         root.addWidget(self.splitter, 1)
 
+    def lang_display_for_id(self, lang_id: int) -> str:
+        for code, lid, name in self.fw_languages:
+            if lid == lang_id:
+                return f"{name} ({code})"
+        return f"ID {lang_id}"
+
+    def _selected_lang_code(self) -> str:
+        if not hasattr(self, "cb_lang"):
+            return ""
+        data = self.cb_lang.currentData()
+        return str(data or "").strip()
+
+    def _selected_lang_name(self) -> str:
+        code = self._selected_lang_code()
+        for c, _lid, name in self.fw_languages:
+            if c == code:
+                return name
+        return ""
+
+    def _on_lang_changed(self, _idx: int) -> None:
+        code = self._selected_lang_code()
+        if code != self.cfg.get("last_lang", ""):
+            self.cfg["last_lang"] = code
+            save_config(self.cfg)
+        self._update_all_states()
+
     def _build_header(self) -> QHBoxLayout:
         hdr = QHBoxLayout()
         hdr.setSpacing(10)
@@ -2145,7 +2229,7 @@ class AstroFlasherWindow(QMainWindow):
         title_col.setSpacing(1)
         title_row = QHBoxLayout()
         title_row.setSpacing(8)
-        lbl_title = QLabel("AstroGO Flasher")
+        lbl_title = QLabel("astro-go flasher")
         lbl_title.setObjectName("appTitle")
         self.lbl_ver_badge = QLabel("")
         self.lbl_ver_badge.setObjectName("verBadge")
@@ -2155,11 +2239,11 @@ class AstroFlasherWindow(QMainWindow):
         title_col.addLayout(title_row)
         hdr.addLayout(title_col, 1)
 
-        self.btn_hdr_cancel = QPushButton("Annuler")
+        self.btn_hdr_cancel = QPushButton("Cancel")
         self.btn_hdr_cancel.setObjectName("btnDanger")
         self.btn_hdr_cancel.setFixedHeight(32)
         self.btn_hdr_cancel.setVisible(False)
-        self.btn_hdr_cancel.setToolTip("Annuler la tâche en cours")
+        self.btn_hdr_cancel.setToolTip("Cancel the running task")
         self.btn_hdr_cancel.clicked.connect(self._stop_worker)
         hdr.addWidget(self.btn_hdr_cancel)
 
@@ -2167,18 +2251,18 @@ class AstroFlasherWindow(QMainWindow):
         self.btn_toggle_logs.setCheckable(True)
         self.btn_toggle_logs.setChecked(True)
         self.btn_toggle_logs.setFixedHeight(32)
-        self.btn_toggle_logs.setToolTip("Afficher ou masquer le panneau Logs")
+        self.btn_toggle_logs.setToolTip("Show or hide the Logs panel")
         self.btn_toggle_logs.toggled.connect(self._set_logs_visible)
         hdr.addWidget(self.btn_toggle_logs)
 
-        self.btn_board_cfg = QPushButton("Config carte")
+        self.btn_board_cfg = QPushButton("Board Config")
         self.btn_board_cfg.setFixedHeight(32)
-        self.btn_board_cfg.setToolTip("Connectez une carte pour accéder à sa configuration")
+        self.btn_board_cfg.setToolTip("Connect a board to access its configuration")
         self.btn_board_cfg.setEnabled(False)
         self.btn_board_cfg.clicked.connect(self._open_board_config)
         hdr.addWidget(self.btn_board_cfg)
 
-        self.btn_settings = QPushButton("Paramètres")
+        self.btn_settings = QPushButton("Settings")
         self.btn_settings.setFixedHeight(32)
         self.btn_settings.clicked.connect(self._open_settings)
         hdr.addWidget(self.btn_settings)
@@ -2197,7 +2281,7 @@ class AstroFlasherWindow(QMainWindow):
         self.lbl_env_warn.setWordWrap(True)
         bl.addWidget(self.lbl_env_icon)
         bl.addWidget(self.lbl_env_warn, 1)
-        btn_fix = QPushButton("Paramètres")
+        btn_fix = QPushButton("Settings")
         btn_fix.clicked.connect(self._open_settings)
         bl.addWidget(btn_fix)
         self.banner_env.setVisible(False)
@@ -2226,9 +2310,9 @@ class AstroFlasherWindow(QMainWindow):
         lay.setContentsMargins(14, 11, 14, 11)
         lay.setSpacing(8)
 
-        lay.addLayout(self._make_step_header("1", "Sélectionner la carte"))
+        lay.addLayout(self._make_step_header("1", "Select the Board"))
 
-        # Sélection port + actualiser + lire
+        # Port selector + refresh + read
         row_port = QHBoxLayout()
         row_port.setSpacing(8)
         self.cb_port = QComboBox()
@@ -2239,18 +2323,18 @@ class AstroFlasherWindow(QMainWindow):
         self.cb_port.currentIndexChanged.connect(self._on_port_changed)
         self.btn_refresh_ports = QPushButton()
         self.btn_refresh_ports.setFixedSize(32, 32)
-        self.btn_refresh_ports.setToolTip("Actualiser la liste des ports série")
+        self.btn_refresh_ports.setToolTip("Refresh serial port list")
         self.btn_refresh_ports.clicked.connect(lambda: self._refresh_ports(force=True))
-        self.btn_read_board = QPushButton("Lire")
+        self.btn_read_board = QPushButton("Read")
         self.btn_read_board.setFixedHeight(32)
-        self.btn_read_board.setToolTip("Lire le SN PCB (NVS), la version firmware et les partitions")
+        self.btn_read_board.setToolTip("Read PCB SN (NVS), language, firmware version, and partitions")
         self.btn_read_board.clicked.connect(self._action_read_board)
         row_port.addWidget(self.cb_port, 1)
         row_port.addWidget(self.btn_refresh_ports)
         row_port.addWidget(self.btn_read_board)
         lay.addLayout(row_port)
 
-        # Encart infos importantes
+        # Board info summary box
         info = QFrame()
         info.setObjectName("infoBox")
         info.setMinimumHeight(50)
@@ -2266,7 +2350,7 @@ class AstroFlasherWindow(QMainWindow):
         conn_lay.setSpacing(6)
         self.lbl_conn_dot = QLabel()
         self.lbl_conn_dot.setFixedSize(9, 9)
-        self.lbl_conn_state = QLabel("Aucune carte")
+        self.lbl_conn_state = QLabel("No board")
         conn_lay.addWidget(self.lbl_conn_dot)
         conn_lay.addWidget(self.lbl_conn_state)
         conn_lay.addStretch()
@@ -2281,13 +2365,13 @@ class AstroFlasherWindow(QMainWindow):
         self.lbl_fw_board.setObjectName("muted")
         self.lbl_fw_board.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
 
-        l_st = QLabel("État")
+        l_st = QLabel("Status")
         l_st.setObjectName("muted")
-        l_sn = QLabel("SN Carte (ESP)")
+        l_sn = QLabel("Board SN (ESP)")
         l_sn.setObjectName("muted")
-        l_nvs = QLabel("SN PCB (lu)")
+        l_nvs = QLabel("PCB SN (read)")
         l_nvs.setObjectName("muted")
-        l_fw = QLabel("Firmware carte")
+        l_fw = QLabel("Firmware")
         l_fw.setObjectName("muted")
 
         grid.addWidget(l_st, 0, 0)
@@ -2302,10 +2386,10 @@ class AstroFlasherWindow(QMainWindow):
         grid.setColumnStretch(3, 1)
         lay.addWidget(info)
 
-        # Saisie SN PCB
+        # PCB SN input
         sn_row = QHBoxLayout()
         sn_row.setSpacing(10)
-        lbl_sn_pcb = QLabel("SN du PCB :")
+        lbl_sn_pcb = QLabel("PCB SN:")
         self.edit_serial = QLineEdit()
         self.edit_serial.setObjectName("serialEdit")
         self.edit_serial.setFixedHeight(34)
@@ -2329,14 +2413,14 @@ class AstroFlasherWindow(QMainWindow):
         lay.setContentsMargins(14, 11, 14, 11)
         lay.setSpacing(8)
 
-        b_only = QPushButton("Launcher seul")
+        b_only = QPushButton("Launcher only")
         b_only.setObjectName("btnSubtle")
         b_only.clicked.connect(lambda: self._select_apps(["launcher"]))
-        b_all = QPushButton("Tout")
+        b_all = QPushButton("All")
         b_all.setObjectName("btnSubtle")
         b_all.clicked.connect(lambda: self._select_apps(APP_NAMES))
 
-        lay.addLayout(self._make_step_header("2", "Parties du firmware", [b_only, b_all]))
+        lay.addLayout(self._make_step_header("2", "Firmware Partitions", [b_only, b_all]))
 
         grid = QGridLayout()
         grid.setHorizontalSpacing(8)
@@ -2355,9 +2439,32 @@ class AstroFlasherWindow(QMainWindow):
         lay.addLayout(grid)
         self._refresh_app_labels()
 
+        # Firmware default language selector (provisioned via NVS; changeable later on console)
+        lang_row = QHBoxLayout()
+        lang_row.setSpacing(10)
+        lbl_lang = QLabel("Firmware language:")
+        self.cb_lang = QComboBox()
+        self.cb_lang.setFixedHeight(30)
+        self.cb_lang.setToolTip(
+            "Default language applied on next boot. "
+            "Can be changed anytime inside Astro-Go (Settings -> System & Advanced -> Language)."
+        )
+        self.cb_lang.addItem("Keep current", "")
+        saved_lang = self.cfg.get("last_lang", "")
+        pick_lang_idx = 0
+        for idx, (code, _lid, name) in enumerate(self.fw_languages, start=1):
+            self.cb_lang.addItem(f"{name} ({code})", code)
+            if saved_lang and code == saved_lang:
+                pick_lang_idx = idx
+        self.cb_lang.setCurrentIndex(pick_lang_idx)
+        self.cb_lang.currentIndexChanged.connect(self._on_lang_changed)
+        lang_row.addWidget(lbl_lang)
+        lang_row.addWidget(self.cb_lang, 1)
+        lay.addLayout(lang_row)
+
         opts = QVBoxLayout()
         opts.setSpacing(3)
-        self.chk_build = WinCheckBox("Recompiler avant l'upload")
+        self.chk_build = WinCheckBox("Rebuild before upload")
         self.themed_checks.append(self.chk_build)
         opts.addWidget(self.chk_build)
         lay.addLayout(opts)
@@ -2372,9 +2479,9 @@ class AstroFlasherWindow(QMainWindow):
         lay.setContentsMargins(14, 11, 14, 11)
         lay.setSpacing(8)
 
-        lay.addLayout(self._make_step_header("3", "Uploader"))
+        lay.addLayout(self._make_step_header("3", "Upload"))
 
-        # Bandeau affiché automatiquement si la carte est vide de programme
+        # Banner shown automatically if the board flash is empty
         self.banner_init = QFrame()
         self.banner_init.setObjectName("infoBox")
         bi_lay = QHBoxLayout(self.banner_init)
@@ -2382,7 +2489,7 @@ class AstroFlasherWindow(QMainWindow):
         bi_lay.setSpacing(8)
         self.lbl_init_icon = QLabel()
         self.lbl_init_icon.setFixedSize(16, 16)
-        self.lbl_init_text = QLabel("Première initialisation — carte vide détectée (installation complète des 5 parties)")
+        self.lbl_init_text = QLabel("First initialization — blank board detected (full install of all 5 partitions)")
         self.lbl_init_text.setWordWrap(True)
         bi_lay.addWidget(self.lbl_init_icon)
         bi_lay.addWidget(self.lbl_init_text, 1)
@@ -2396,19 +2503,19 @@ class AstroFlasherWindow(QMainWindow):
 
         row_btn = QHBoxLayout()
         row_btn.setSpacing(8)
-        self.btn_upload = QPushButton("Uploader")
+        self.btn_upload = QPushButton("Upload")
         self.btn_upload.setObjectName("btnPrimary")
         self.btn_upload.setFixedHeight(36)
         self.btn_upload.clicked.connect(self._action_upload)
-        self.btn_virgin_install = QPushButton("Installation vierge")
+        self.btn_virgin_install = QPushButton("Virgin install")
         self.btn_virgin_install.setFixedHeight(36)
-        self.btn_virgin_install.setToolTip("Installe le bootloader, la table des partitions et les 5 parties du firmware")
+        self.btn_virgin_install.setToolTip("Installs bootloader, partition table, and all 5 firmware partitions")
         self.btn_virgin_install.clicked.connect(self._action_virgin_install)
-        self.btn_stop = QPushButton("Annuler")
+        self.btn_stop = QPushButton("Cancel")
         self.btn_stop.setObjectName("btnDanger")
         self.btn_stop.setFixedHeight(36)
         self.btn_stop.setVisible(False)
-        self.btn_stop.setToolTip("Annuler la tâche en cours")
+        self.btn_stop.setToolTip("Cancel the running task")
         self.btn_stop.clicked.connect(self._stop_worker)
         row_btn.addWidget(self.btn_upload, 2)
         row_btn.addWidget(self.btn_virgin_install, 1)
@@ -2421,7 +2528,7 @@ class AstroFlasherWindow(QMainWindow):
         self.progress.setRange(0, 100)
         self.progress.setValue(0)
         self.progress.setTextVisible(False)
-        self.lbl_status = QLabel("Prêt")
+        self.lbl_status = QLabel("Ready")
         self.lbl_status.setObjectName("muted")
         self.lbl_status.setMinimumWidth(145)
         self.lbl_status.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
@@ -2445,10 +2552,10 @@ class AstroFlasherWindow(QMainWindow):
         lbl_logs.setObjectName("stepTitle")
         log_bar.addWidget(lbl_logs)
         log_bar.addStretch()
-        self.btn_log_copy = QPushButton("Copier")
+        self.btn_log_copy = QPushButton("Copy")
         self.btn_log_copy.setObjectName("btnSubtle")
         self.btn_log_copy.clicked.connect(lambda: QGuiApplication.clipboard().setText(self.txt_log.toPlainText()))
-        self.btn_log_clear = QPushButton("Effacer")
+        self.btn_log_clear = QPushButton("Clear")
         self.btn_log_clear.setObjectName("btnSubtle")
         self.btn_log_clear.clicked.connect(self._clear_logs)
         log_bar.addWidget(self.btn_log_copy)
@@ -2458,7 +2565,7 @@ class AstroFlasherWindow(QMainWindow):
         self.txt_log = QPlainTextEdit()
         self.txt_log.setReadOnly(True)
         self.txt_log.setMaximumBlockCount(4000)
-        self.txt_log.setPlaceholderText("Les logs de lecture, compilation et upload s'afficheront ici…")
+        self.txt_log.setPlaceholderText("Read, build, and upload logs will appear here…")
         lay.addWidget(self.txt_log, 1)
 
         return card
@@ -2493,7 +2600,7 @@ class AstroFlasherWindow(QMainWindow):
     def _refresh_app_labels(self) -> None:
         for name, cb in self.app_checks.items():
             kb = app_bin_size_kb(name)
-            cb.setText(f"{name}  ({kb} Ko)" if kb is not None else f"{name}  (à compiler)")
+            cb.setText(f"{name}  ({kb} KB)" if kb is not None else f"{name}  (not built)")
 
     def _refresh_version_badge(self) -> None:
         self.lbl_ver_badge.setText(f"v{read_version_file()}")
@@ -2532,10 +2639,10 @@ class AstroFlasherWindow(QMainWindow):
         pal = get_palette(self.is_dark)
         warnings = []
         if not HAS_PYSERIAL:
-            warnings.append("Module 'pyserial' manquant.")
+            warnings.append("Missing 'pyserial' module.")
         exp = idf_export_script(self.cfg.get("idf_path", ""))
         if not exp.exists():
-            warnings.append(f"ESP-IDF introuvable ({exp}).")
+            warnings.append(f"ESP-IDF not found ({exp}).")
         if warnings:
             self.lbl_env_icon.setPixmap(draw_ui_pixmap("warning", pal["warn"], 16))
             self.lbl_env_warn.setText("  ".join(warnings))
@@ -2562,7 +2669,7 @@ class AstroFlasherWindow(QMainWindow):
         self.cb_port.blockSignals(True)
         self.cb_port.clear()
         if not detected:
-            self.cb_port.addItem("Aucune carte détectée")
+            self.cb_port.addItem("No board detected")
             self.cb_port.setEnabled(False)
         else:
             self.cb_port.setEnabled(True)
@@ -2585,6 +2692,7 @@ class AstroFlasherWindow(QMainWindow):
                 "chip": "ESP32-S3" if (info and info["is_esp"]) else "",
                 "flash_size_mb": 0,
                 "nvs_serial": "",
+                "nvs_lang": None,
                 "dump": {},
                 "read_done": False,
                 "is_blank": False,
@@ -2602,32 +2710,34 @@ class AstroFlasherWindow(QMainWindow):
         apps = self._selected_apps()
         sn = self.edit_serial.text().strip()
 
-        # En-tête : Config carte actif uniquement si connecté
+        # Header: Board Config active only when connected
         self.btn_board_cfg.setEnabled(connected)
         self.btn_board_cfg.setToolTip(
-            "Voir les informations et éditer la config de la carte"
+            "View board info and edit NVS configuration"
             if connected
-            else "Connectez une carte pour accéder à sa configuration"
+            else "Connect a board to access its configuration"
         )
         self.btn_read_board.setEnabled(connected and not busy)
         self.btn_refresh_ports.setEnabled(not busy)
         self.cb_port.setEnabled(connected and not busy)
         self.btn_settings.setEnabled(not busy)
+        if hasattr(self, "cb_lang"):
+            self.cb_lang.setEnabled(not busy)
 
-        # Encart infos carte
+        # Board info summary
         if connected:
             self.lbl_conn_dot.setStyleSheet(f"background-color: {pal['ok']}; border-radius: 4px; border: none;")
-            self.lbl_conn_state.setText(f"Connectée ({port['device']})")
+            self.lbl_conn_state.setText(f"Connected ({port['device']})")
             self.lbl_conn_state.setStyleSheet(f"color: {pal['ok']}; font-weight: 600;")
             esp_sn = format_esp_sn(self.board_state.get("mac", "")) or port["esp_sn"] or "—"
             mac = self.board_state.get("mac") or port["mac"]
             self.lbl_esp_sn.setText(esp_sn)
-            self.lbl_esp_sn.setToolTip(f"MAC : {mac}" if mac else "")
+            self.lbl_esp_sn.setToolTip(f"MAC: {mac}" if mac else "")
         else:
             self.lbl_conn_dot.setStyleSheet(
                 f"background-color: transparent; border-radius: 4px; border: 1.5px solid {pal['muted']};"
             )
-            self.lbl_conn_state.setText("Aucune carte")
+            self.lbl_conn_state.setText("No board")
             self.lbl_conn_state.setStyleSheet(f"color: {pal['muted']};")
             self.lbl_esp_sn.setText("—")
             self.lbl_esp_sn.setToolTip("")
@@ -2638,59 +2748,61 @@ class AstroFlasherWindow(QMainWindow):
         dump = self.board_state.get("dump") or {}
         is_blank = bool(connected and self.board_state.get("is_blank"))
         if is_blank:
-            self.lbl_fw_board.setText("Carte vierge (première initialisation)")
+            self.lbl_fw_board.setText("Blank board (first initialization)")
             self.lbl_fw_board.setStyleSheet(f"color: {pal['warn']}; font-size: 8.6pt; font-weight: 600;")
         elif connected and dump.get("app_version"):
             fw_lbl = f"{dump.get('app_name') or 'app'} {dump['app_version']}"
             self.lbl_fw_board.setText(fw_lbl)
             self.lbl_fw_board.setStyleSheet(f"color: {pal['text']}; font-size: 8.8pt; font-weight: 600;")
         else:
-            self.lbl_fw_board.setText("Non lu" if connected else "—")
+            self.lbl_fw_board.setText("Not read" if connected else "—")
             self.lbl_fw_board.setStyleSheet(f"color: {pal['muted']}; font-size: 8.7pt;")
 
-        # Validation SN PCB
+        # PCB SN validation
         sn_valid = True
         esp_sn_for_preview = format_esp_sn(self.board_state.get("mac", "")) or (port["esp_sn"] if port else "")
         if not sn:
             self.edit_serial.setStyleSheet("")
-            self.lbl_serial_hint.setText("Vide : le SN actuel de la carte sera conservé.")
+            self.lbl_serial_hint.setText("Empty: keeps the current serial number on the board.")
             self.lbl_serial_hint.setStyleSheet(f"color: {pal['muted']}; font-size: 8.5pt;")
         elif not validate_serial(sn):
             sn_valid = False
             self.edit_serial.setStyleSheet(f"border: 1px solid {pal['err']};")
-            self.lbl_serial_hint.setText("Format invalide (1–31 car. : A-Z, a-z, 0-9, '.', '_', '-').")
+            self.lbl_serial_hint.setText("Invalid format (1–31 chars: A-Z, a-z, 0-9, '.', '_', '-').")
             self.lbl_serial_hint.setStyleSheet(f"color: {pal['err']}; font-size: 8.5pt; font-weight: 600;")
         else:
             self.edit_serial.setStyleSheet("")
-            full = make_full_serial(sn, esp_sn_for_preview) if esp_sn_for_preview else f"{sn}-<SN_ESP>"
-            self.lbl_serial_hint.setText(f"SN complet : {full}")
+            full = make_full_serial(sn, esp_sn_for_preview) if esp_sn_for_preview else f"{sn}-<ESP_SN>"
+            self.lbl_serial_hint.setText(f"Full SN: {full}")
             self.lbl_serial_hint.setStyleSheet(
                 f"color: {pal['accent_text']}; font-family: {MONO_FONT_CSS}; font-size: 8.7pt;"
             )
 
-        # Résumé & boutons étape 3
+        # Step 3 summary & buttons
         ver = read_version_file()
-        port_txt = port["device"] if port else "aucune carte"
+        port_txt = port["device"] if port else "no board"
         if sn and sn_valid:
             sn_txt = make_full_serial(sn, esp_sn_for_preview) if esp_sn_for_preview else sn
         else:
-            sn_txt = "SN conservé"
+            sn_txt = "SN kept"
+        lang_name = self._selected_lang_name()
+        lang_part = f" • Language: {lang_name}" if lang_name else ""
 
         self.banner_init.setVisible(is_blank)
         self.lbl_init_text.setStyleSheet(f"color: {pal['accent_text']}; font-size: 8.7pt; font-weight: 600;")
 
         if is_blank:
             self.btn_upload.setVisible(False)
-            self.btn_virgin_install.setText("Première initialisation")
+            self.btn_virgin_install.setText("First initialization")
             self.btn_virgin_install.setObjectName("btnPrimary")
-            summary = f"Première initialisation • {port_txt} • toutes les parties ({len(APP_NAMES)}) • {sn_txt} • v{ver}"
+            summary = f"First initialization • {port_txt} • all partitions ({len(APP_NAMES)}) • {sn_txt}{lang_part} • v{ver}"
         else:
             self.btn_upload.setVisible(True)
-            self.btn_virgin_install.setText("Installation vierge")
+            self.btn_virgin_install.setText("Virgin install")
             self.btn_virgin_install.setObjectName("")
-            mode_txt = "Compilation + Flash" if self.chk_build.isChecked() else "Flash"
-            parts_txt = ", ".join(apps) if apps else "aucune partie"
-            summary = f"{mode_txt} • {port_txt} • {parts_txt} • {sn_txt} • v{ver}"
+            mode_txt = "Build + Flash" if self.chk_build.isChecked() else "Flash"
+            parts_txt = ", ".join(apps) if apps else "no partitions"
+            summary = f"{mode_txt} • {port_txt} • {parts_txt} • {sn_txt}{lang_part} • v{ver}"
 
         if self._last_virgin_primary != is_blank:
             self._last_virgin_primary = is_blank
@@ -2815,17 +2927,17 @@ class AstroFlasherWindow(QMainWindow):
 
         if cancelled:
             self.progress.setValue(0)
-            self._set_status("Annulé", "warn")
-            self._log("Opération annulée.", "warn")
+            self._set_status("Cancelled", "warn")
+            self._log("Operation cancelled.", "warn")
         elif ok:
             self.progress.setValue(100)
-            self._set_status("Terminé avec succès", "ok")
-            self._log("Terminé avec succès.", "ok")
+            self._set_status("Completed successfully", "ok")
+            self._log("Completed successfully.", "ok")
             if on_done:
                 on_done(result)
         else:
             self.progress.setValue(0)
-            self._set_status("Erreur — voir les logs", "err")
+            self._set_status("Error — see logs", "err")
             self._set_logs_visible(True)
 
         self._refresh_app_labels()
@@ -2833,8 +2945,8 @@ class AstroFlasherWindow(QMainWindow):
 
     def _stop_worker(self) -> None:
         if self.cmd_worker and self.cmd_worker.isRunning() and not self.cmd_worker.cancelled:
-            self._log("Annulation en cours…", "warn")
-            self._set_status("Annulation…", "warn")
+            self._log("Cancelling…", "warn")
+            self._set_status("Cancelling…", "warn")
             self.cmd_worker.cancel()
             self._update_all_states()
 
@@ -2886,16 +2998,18 @@ class AstroFlasherWindow(QMainWindow):
                 self.board_state["nvs_serial"] = res["nvs_serial"]
                 if not self.edit_serial.text().strip():
                     self.edit_serial.setText(res["nvs_serial"])
+            if res.get("nvs_lang") is not None:
+                self.board_state["nvs_lang"] = res["nvs_lang"]
             dump = res.get("dump") or {}
             self.board_state["dump"] = dump
             blank = is_board_blank(dump)
             self.board_state["is_blank"] = blank
             if blank:
                 self._select_apps(APP_NAMES)
-                self._log("Carte vierge détectée — mode « Première initialisation » activé.", "warn")
+                self._log("Blank board detected — \"First initialization\" mode enabled.", "warn")
 
         self._run_steps(
-            [("Lecture de la carte", commands)],
+            [("Reading board", commands)],
             on_done=on_done,
             dump_path=tmp_dump,
             cleanup_paths=[tmp_dump, tmp_nvs],
@@ -2908,14 +3022,14 @@ class AstroFlasherWindow(QMainWindow):
         dev = port["device"]
         baud = self.cfg.get("last_baud", "921600")
         msg = (
-            f"Effacer entièrement la mémoire Flash de {dev} ?\n\n"
-            "Cette opération supprime le firmware, les partitions, le SN PCB (NVS) "
-            "et les données SPIFFS.\n"
-            "Une « Installation complète (carte vierge) » sera nécessaire ensuite."
+            f"Completely erase Flash memory on {dev}?\n\n"
+            "This deletes the firmware, partitions, PCB SN (NVS), language setting, "
+            "and SPIFFS data.\n"
+            "A \"First initialization\" will be required afterwards."
         )
         reply = QMessageBox.warning(
             self,
-            "Effacer Flash & SPIFFS",
+            "Erase Flash & SPIFFS",
             msg,
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
             QMessageBox.StandardButton.Cancel,
@@ -2927,13 +3041,14 @@ class AstroFlasherWindow(QMainWindow):
 
         def on_done(_res: dict) -> None:
             self.board_state["nvs_serial"] = ""
+            self.board_state["nvs_lang"] = None
             self.board_state["dump"] = {}
             self.board_state["read_done"] = True
             self.board_state["is_blank"] = True
             self._select_apps(APP_NAMES)
-            self._log("Flash & SPIFFS effacés — mode « Première initialisation » activé.", "ok")
+            self._log("Flash & SPIFFS erased — \"First initialization\" mode enabled.", "ok")
 
-        self._run_steps([(f"Effacement Flash & SPIFFS ({dev})", commands)], on_done=on_done)
+        self._run_steps([(f"Erasing Flash & SPIFFS ({dev})", commands)], on_done=on_done)
 
     def _action_virgin_install(self) -> None:
         port = self._selected_port_info()
@@ -2941,7 +3056,7 @@ class AstroFlasherWindow(QMainWindow):
             return
         sn = self.edit_serial.text().strip()
         if sn and not validate_serial(sn):
-            QMessageBox.warning(self, "SN invalide", "Format invalide (1–31 car. : A-Z, a-z, 0-9, '.', '_', '-').")
+            QMessageBox.warning(self, "Invalid SN", "Invalid format (1–31 chars: A-Z, a-z, 0-9, '.', '_', '-').")
             return
 
         dev = port["device"]
@@ -2950,9 +3065,9 @@ class AstroFlasherWindow(QMainWindow):
         if not was_blank:
             reply = QMessageBox.question(
                 self,
-                "Installation vierge",
-                f"Lancer une installation vierge sur {dev} ?\n\n"
-                "Le bootloader, la table des partitions et les 5 parties du firmware seront installés.",
+                "Virgin install",
+                f"Run a virgin install on {dev}?\n\n"
+                "The bootloader, partition table, and all 5 firmware partitions will be installed.",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
                 QMessageBox.StandardButton.Cancel,
             )
@@ -2961,15 +3076,23 @@ class AstroFlasherWindow(QMainWindow):
 
         tgt = self.cfg.get("last_target", "astro-go")
         baud = self.cfg.get("last_baud", "921600")
+        lang_code = self._selected_lang_code()
         argv = ["$PYTHON", "rg_tool.py", f"--target={tgt}", "install", *APP_NAMES, f"--port={dev}", f"--baud={baud}"]
         if sn:
             argv.append(f"--serial={sn}")
-        label = f"Première initialisation ({dev})" if was_blank else f"Installation vierge ({dev})"
+        if lang_code:
+            argv.append(f"--lang={lang_code}")
+        label = f"First initialization ({dev})" if was_blank else f"Virgin install ({dev})"
 
         def on_done(_res: dict) -> None:
             self.board_state["is_blank"] = False
             if sn:
                 self.board_state["nvs_serial"] = sn
+            if lang_code:
+                for c, lid, _nm in self.fw_languages:
+                    if c == lang_code:
+                        self.board_state["nvs_lang"] = lid
+                        break
 
         self._run_steps([(label, [argv])], on_done=on_done)
 
@@ -2980,30 +3103,38 @@ class AstroFlasherWindow(QMainWindow):
             return
         sn = self.edit_serial.text().strip()
         if sn and not validate_serial(sn):
-            QMessageBox.warning(self, "SN invalide", "Format invalide (1–31 car. : A-Z, a-z, 0-9, '.', '_', '-').")
+            QMessageBox.warning(self, "Invalid SN", "Invalid format (1–31 chars: A-Z, a-z, 0-9, '.', '_', '-').")
             return
 
         dev = port["device"]
         tgt = self.cfg.get("last_target", "astro-go")
         baud = self.cfg.get("last_baud", "921600")
+        lang_code = self._selected_lang_code()
 
         steps: list[tuple[str, list[list[str]]]] = []
         if self.chk_build.isChecked():
             steps.append((
-                f"Compilation ({', '.join(apps)})",
+                f"Building ({', '.join(apps)})",
                 [["$PYTHON", "rg_tool.py", f"--target={tgt}", "build", *apps]],
             ))
         flash_argv = ["$PYTHON", "rg_tool.py", f"--target={tgt}", "flash", *apps, f"--port={dev}", f"--baud={baud}"]
         if sn:
             flash_argv.append(f"--serial={sn}")
+        if lang_code:
+            flash_argv.append(f"--lang={lang_code}")
         steps.append((
-            f"Upload ({', '.join(apps)})",
+            f"Uploading ({', '.join(apps)})",
             [flash_argv],
         ))
 
         def on_done(_res: dict) -> None:
             if sn:
                 self.board_state["nvs_serial"] = sn
+            if lang_code:
+                for c, lid, _nm in self.fw_languages:
+                    if c == lang_code:
+                        self.board_state["nvs_lang"] = lid
+                        break
 
         self._run_steps(steps, on_done=on_done)
 
@@ -3019,7 +3150,7 @@ class AstroFlasherWindow(QMainWindow):
             self.board_state["nvs_serial"] = sn
 
         argv = ["$PYTHON", "rg_tool.py", f"--target={tgt}", "set-serial", f"--port={dev}", f"--baud={baud}", f"--serial={sn}"]
-        self._run_steps([(f"Écriture SN {sn}", [argv])], on_done=on_done)
+        self._run_steps([(f"Writing SN {sn}", [argv])], on_done=on_done)
 
     def _action_reset_board(self) -> None:
         port = self._selected_port_info()
@@ -3027,11 +3158,11 @@ class AstroFlasherWindow(QMainWindow):
             return
         try:
             reset_esp32_rts(port["device"], 115200)
-            self._set_status("Carte redémarrée", "ok")
-            self._log(f"Reset RTS envoyé sur {port['device']}.", "ok")
+            self._set_status("Board restarted", "ok")
+            self._log(f"RTS reset sent on {port['device']}.", "ok")
         except Exception as exc:
-            self._set_status("Reset impossible", "err")
-            self._log(f"Reset RTS échoué : {exc}", "err")
+            self._set_status("Reset failed", "err")
+            self._log(f"RTS reset failed: {exc}", "err")
             self._set_logs_visible(True)
 
     def _open_board_config(self) -> None:
@@ -3076,7 +3207,7 @@ def main() -> None:
             pass
 
     app = QApplication(sys.argv)
-    app.setApplicationName("AstroGO Flasher")
+    app.setApplicationName("astro-go flasher")
     if IS_WINDOWS:
         try:
             app.setStyle("windows11")

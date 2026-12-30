@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+import ast
 import subprocess
 import shutil
 import glob
@@ -80,6 +81,7 @@ ESPTOOL_PY = _idf_tool(("components", "esptool_py", "esptool", "esptool.py"), "e
 PARTTOOL_PY = _idf_tool(("components", "partition_table", "parttool.py"), "parttool.py")
 GEN_ESP32PART_PY = _idf_tool(("components", "partition_table", "gen_esp32part.py"), "gen_esp32part.py")
 NVS_GEN_PY = _idf_tool(("components", "nvs_flash", "nvs_partition_generator", "nvs_partition_gen.py"), "nvs_partition_gen.py")
+NVS_TOOL_PY = _idf_tool(("components", "nvs_flash", "nvs_partition_tool", "nvs_tool.py"), "nvs_tool.py")
 MKFW_PY = os.path.join("tools", "mkfw.py")
 
 
@@ -205,18 +207,151 @@ def resolve_serial(cli_serial, required=False):
     return None
 
 
-def flash_serial(serial, port, baudrate=1152000):
+def detect_firmware_languages():
+    """Return [(code, lang_id, display_name), ...] parsed from rg_localization.h & translations.h."""
+    fallback = [("en", 0, "English"), ("fr", 1, "Français"), ("de", 2, "Deutsch")]
+    loc_h = os.path.join("components", "retro-go", "rg_localization.h")
+    trans_h = os.path.join("components", "retro-go", "translations.h")
+    if not os.path.exists(loc_h):
+        return fallback
+    try:
+        loc_txt = open(loc_h, "r", encoding="utf-8", errors="replace").read()
+        enum_m = re.search(r"typedef\s+enum\s*\{([^}]*)\}\s*rg_language_t\s*;", loc_txt, re.S)
+        if not enum_m:
+            return fallback
+        entries = []
+        next_id = 0
+        for raw_line in enum_m.group(1).splitlines():
+            line = re.sub(r"//.*", "", raw_line).strip()
+            if not line:
+                continue
+            m = re.match(r"RG_LANG_([A-Z0-9_]+)\s*(?:=\s*(\d+))?\s*,?", line)
+            if not m:
+                continue
+            code = m.group(1).lower()
+            if code == "max":
+                break
+            if m.group(2) is not None:
+                next_id = int(m.group(2))
+            entries.append((code, next_id))
+            next_id += 1
+        if not entries:
+            return fallback
+
+        names = {}
+        if os.path.exists(trans_h):
+            trans_txt = open(trans_h, "r", encoding="utf-8", errors="replace").read()
+            arr_m = re.search(r"language_names\s*\[[^\]]*\]\s*=\s*\{([^}]*)\}", trans_txt, re.S)
+            if arr_m:
+                for nm in re.finditer(r'\[RG_LANG_([A-Z0-9_]+)\]\s*=\s*"([^"]+)"', arr_m.group(1)):
+                    names[nm.group(1).lower()] = nm.group(2)
+        return [(code, lid, names.get(code, code.upper())) for code, lid in entries]
+    except OSError:
+        return fallback
+
+
+def resolve_lang(value):
+    if value is None:
+        return None
+    s = str(value).strip()
+    if not s:
+        return None
+    langs = detect_firmware_languages()
+    low = s.lower()
+    for code, lid, name in langs:
+        if low == code or low == name.lower() or s == str(lid):
+            return lid
+    valid = ", ".join(f"{code} ({lid}: {name})" for code, lid, name in langs)
+    raise ValueError(f"Invalid language '{value}'. Valid values: {valid}")
+
+
+def _parse_nvs_value(raw):
+    raw = raw.strip()
+    try:
+        val = ast.literal_eval(raw)
+        if isinstance(val, bytes):
+            return val.decode("utf-8", errors="replace").rstrip("\x00").strip()
+        if isinstance(val, str):
+            return val.rstrip("\x00").strip()
+        return str(val)
+    except (ValueError, SyntaxError):
+        pass
+    cleaned = re.sub(r"^[bB](?=['\"])", "", raw).strip("'\"")
+    return cleaned.replace("\\x00", "").rstrip("\x00").strip()
+
+
+def _read_existing_nvs_astro(port, baudrate):
+    """Best-effort read of existing astro namespace keys (serial, lang, lang_pending) from NVS."""
+    data = {"serial": "", "lang": None, "lang_pending": 0}
+    tmp_bin = "nvs_existing.bin"
+    try:
+        cmd = [ESPTOOL_PY, "--chip", IDF_TARGET, "--port", port, "--baud", str(baudrate),
+               "read_flash", "0x9000", "0x4000", tmp_bin]
+        res = subprocess.run([sys.executable, *cmd] if str(cmd[0]).endswith(".py") else cmd,
+                             shell=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if res.returncode != 0 or not os.path.exists(tmp_bin):
+            return data
+        tool_cmd = [sys.executable, NVS_TOOL_PY, "-d", "minimal", "--color", "never", "-f", "text", tmp_bin]
+        res2 = subprocess.run(tool_cmd, shell=False, capture_output=True, text=True,
+                              encoding="utf-8", errors="replace")
+        if res2.returncode != 0:
+            return data
+        for line in res2.stdout.splitlines():
+            m_sn = re.search(r"astro\s*:\s*serial\s*=\s*(.+)$", line)
+            if m_sn:
+                data["serial"] = _parse_nvs_value(m_sn.group(1))
+            m_lang = re.search(r"astro\s*:\s*lang\s*=\s*(\d+)", line)
+            if m_lang:
+                data["lang"] = int(m_lang.group(1))
+            m_pend = re.search(r"astro\s*:\s*lang_pending\s*=\s*(\d+)", line)
+            if m_pend:
+                data["lang_pending"] = int(m_pend.group(1))
+    except Exception:
+        pass
+    finally:
+        try:
+            os.unlink(tmp_bin)
+        except OSError:
+            pass
+    return data
+
+
+def flash_nvs_config(port, baudrate=1152000, serial=None, lang_id=None):
     os.putenv("ESPTOOL_CHIP", IDF_TARGET)
     os.putenv("ESPTOOL_BAUD", str(baudrate))
     os.putenv("ESPTOOL_PORT", port)
     csv_path = "nvs_serial.csv"
     bin_path = "nvs_serial.bin"
-    print(f"Writing device serial '{serial}' to NVS on {port}...")
+
+    existing = {"serial": "", "lang": None, "lang_pending": 0}
+    if serial is None or lang_id is None:
+        print("Reading existing NVS partition to preserve untouched keys...")
+        existing = _read_existing_nvs_astro(port, baudrate)
+
+    final_serial = serial if serial is not None else existing["serial"]
+    if lang_id is not None:
+        final_lang = int(lang_id)
+        final_pending = 1
+    else:
+        final_lang = existing["lang"]
+        final_pending = int(existing["lang_pending"]) if existing["lang"] is not None else 0
+
+    parts_desc = []
+    if final_serial:
+        parts_desc.append(f"serial='{final_serial}'")
+    if final_lang is not None:
+        parts_desc.append(f"lang={final_lang} (pending={final_pending})")
+    print(f"Writing NVS config ({', '.join(parts_desc) or 'empty'}) to {port}...")
+
     try:
         with open(csv_path, "w", encoding="utf-8", newline="\n") as f:
             f.write("key,type,encoding,value\n")
             f.write("astro,namespace,,\n")
-            f.write(f"serial,data,string,{serial}\n")
+            if final_serial:
+                f.write(f"serial,data,string,{final_serial}\n")
+            if final_lang is not None:
+                f.write(f"lang,data,u8,{final_lang}\n")
+                f.write(f"lang_pending,data,u8,{final_pending}\n")
         run([NVS_GEN_PY, "generate", csv_path, bin_path, "0x4000"])
         if os.path.exists("partitions.bin"):
             run([PARTTOOL_PY, "--partition-table-file", "partitions.bin", "write_partition", "--partition-name", "nvs", "--input", bin_path])
@@ -231,6 +366,10 @@ def flash_serial(serial, port, baudrate=1152000):
     print("Done.\n")
 
 
+def flash_serial(serial, port, baudrate=1152000):
+    flash_nvs_config(port, baudrate, serial=serial, lang_id=None)
+
+
 def monitor_app(app, port, baudrate=115200):
     print(f"Starting monitor for app {app} on port {port}")
     elf_file = os.path.join(os.getcwd(), app, "build", app + ".elf")
@@ -243,7 +382,7 @@ def monitor_app(app, port, baudrate=115200):
 parser = argparse.ArgumentParser(description="Astro-Go build tool")
 parser.add_argument(
 # To do: Learn to use subcommands instead...
-    "command", choices=["build-fw", "build-img", "release", "build", "clean", "flash", "monitor", "run", "profile", "install", "set-serial"],
+    "command", choices=["build-fw", "build-img", "release", "build", "clean", "flash", "monitor", "run", "profile", "install", "set-serial", "set-lang"],
 )
 parser.add_argument(
     "apps", nargs="*", default="all", choices=["all"] + list(PROJECT_APPS.keys())
@@ -265,6 +404,9 @@ parser.add_argument(
 )
 parser.add_argument(
     "--serial", help="Device serial number to write to NVS partition (e.g. RGC001)"
+)
+parser.add_argument(
+    "--lang", help="Initial firmware language to write to NVS (e.g. en, fr, de or 0..N)"
 )
 args = parser.parse_args()
 
@@ -312,25 +454,35 @@ try:
         print("=== Step: Flashing entire image to device ===\n")
         # Should probably show a warning here and ask for confirmation...
         serial = resolve_serial(args.serial, required=False)
+        lang_id = resolve_lang(args.lang)
         img_file = ("%s_%s_%s.img" % (PROJECT_NAME, PROJECT_VER, args.target)).lower()
         flash_image(img_file, args.port, args.baud)
-        if serial:
-            flash_serial(serial, args.port, args.baud)
+        if serial is not None or lang_id is not None:
+            flash_nvs_config(args.port, args.baud, serial=serial, lang_id=lang_id)
 
     if command in ["flash", "run", "profile"]:
         print("=== Step: Flashing ===\n")
         serial = resolve_serial(args.serial, required=False) if command in ["flash", "run"] else None
+        lang_id = resolve_lang(args.lang) if command in ["flash", "run"] else None
         try: os.unlink("partitions.bin")
         except: pass
         for app in apps:
             flash_app(app, args.port, args.baud)
-        if serial:
-            flash_serial(serial, args.port, args.baud)
+        if serial is not None or lang_id is not None:
+            flash_nvs_config(args.port, args.baud, serial=serial, lang_id=lang_id)
 
     if command in ["set-serial"]:
         print("=== Step: Programming Device Serial ===\n")
         serial = resolve_serial(args.serial, required=True)
-        flash_serial(serial, args.port, args.baud)
+        lang_id = resolve_lang(args.lang)
+        flash_nvs_config(args.port, args.baud, serial=serial, lang_id=lang_id)
+
+    if command in ["set-lang"]:
+        print("=== Step: Programming Initial Firmware Language ===\n")
+        lang_id = resolve_lang(args.lang)
+        if lang_id is None:
+            raise ValueError("Language is required (--lang <en|fr|de|...>).")
+        flash_nvs_config(args.port, args.baud, serial=None, lang_id=lang_id)
 
     if command in ["monitor", "run", "profile"]:
         print("=== Step: Monitoring ===\n")

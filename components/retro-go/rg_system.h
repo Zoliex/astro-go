@@ -235,6 +235,8 @@ typedef enum
 void rg_system_set_bt_state(rg_bt_state_t state);
 rg_bt_state_t rg_system_get_bt_state(void);
 const char *rg_system_get_serial(void);
+int rg_system_get_default_lang(void);
+bool rg_system_consume_pending_lang(bool clear_nvs);
 bool rg_system_set_led_color(rg_color_t color);
 rg_color_t rg_system_get_led_color(void);
 void rg_system_set_tick_rate(int tickRate);

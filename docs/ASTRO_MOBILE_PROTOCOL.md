@@ -42,7 +42,7 @@ Direct `READ`, periodic `NOTIFY` (every 10 s when not streaming), or `{"cmd":"st
 ```json
 {
   "device": "ASTRO-GO",
-  "ver": "1.1.0",
+  "ver": "1.2.0",
   "serial": "RGC001-7CE8B1B970C8",
   "proto": "2.1",
   "batt": { "ok": true, "pct": 82, "mv": 4020, "chg": 0 },
@@ -160,7 +160,7 @@ Response:
   "path": "/sd/retro-go/config/settings.json",
   "size": 842,
   "serial": "RGC001-7CE8B1B970C8",
-  "ver": "1.1.0",
+  "ver": "1.2.0",
   "config": {
     "global": { ... },
     "launcher": { ... }

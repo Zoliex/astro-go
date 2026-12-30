@@ -1,6 +1,6 @@
 # Technical Architecture — Astro-Go V2.1.0
 
-This document summarizes the hardware and software architecture of the **Astro-Go v1.1.0** firmware, how each subsystem works, and key engineering decisions.
+This document summarizes the hardware and software architecture of the **Astro-Go v1.2.0** firmware, how each subsystem works, and key engineering decisions.
 
 ---
 

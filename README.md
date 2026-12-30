@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Zoliex/astro-go/releases/tag/v1.1.0"><img src="https://img.shields.io/badge/release-v1.1.0-f47024?style=for-the-badge" alt="Release v1.1.0" /></a>
+  <a href="https://github.com/Zoliex/astro-go/releases/tag/v1.2.0"><img src="https://img.shields.io/badge/release-v1.2.0-f47024?style=for-the-badge" alt="Release v1.2.0" /></a>
   <img src="https://img.shields.io/badge/MCU-ESP32--S3--N16R8-48c4f8?style=for-the-badge" alt="ESP32-S3-N16R8" />
   <img src="https://img.shields.io/badge/ESP--IDF-v5.3-e7352c?style=for-the-badge" alt="ESP-IDF v5.3" />
   <img src="https://img.shields.io/badge/OS-Windows%20%7C%20Linux%20%7C%20macOS-2ea043?style=for-the-badge" alt="Windows Linux macOS" />
@@ -45,14 +45,14 @@ pip install -r requirements-studio.txt
 
 ### Option 2 — Flash the Prebuilt Image (`esptool` or Browser)
 
-1. Download **`astro-go_1.1.0_astro-go.img`** and `SHA256SUMS.txt` from the [Releases page](https://github.com/Zoliex/astro-go/releases).
+1. Download **`astro-go_1.2.0_astro-go.img`** and `SHA256SUMS.txt` from the [Releases page](https://github.com/Zoliex/astro-go/releases).
 2. Connect your **Astro-Go** console over USB-C.
 3. Flash the complete image at offset **`0x0`**:
    - **Command line (`esptool`)** — Windows, Linux, and macOS:
      ```bash
-     esptool.py --chip esp32s3 write_flash --flash_size detect 0x0 astro-go_1.1.0_astro-go.img
+     esptool.py --chip esp32s3 write_flash --flash_size detect 0x0 astro-go_1.2.0_astro-go.img
      ```
-   - **Web browser (no install)**: open [esptool-js](https://espressif.github.io/esptool-js/) in Chrome/Edge, connect the serial port, select `astro-go_1.1.0_astro-go.img` at offset **`0x0`**, and click **Program**.
+   - **Web browser (no install)**: open [esptool-js](https://espressif.github.io/esptool-js/) in Chrome/Edge, connect the serial port, select `astro-go_1.2.0_astro-go.img` at offset **`0x0`**, and click **Program**.
 4. *(Optional)* Program your unit PCB serial number into NVS without reflashing apps:
    ```bash
    python3 rg_tool.py --target astro-go --port /dev/ttyACM0 --serial RGC001 set-serial
@@ -212,7 +212,7 @@ python3 tools/build_hourglass.py
 | [**BOOT_ANIMATION.md**](components/retro-go/targets/astro-go/docs/BOOT_ANIMATION.md) | Customizing 8-bit boot sprites and chiptune audio |
 | [**BUILDING.md**](BUILDING.md) | Cross-platform CLI build guide (`rg_tool.py` & ESP-IDF v5.3) |
 | [**CHANGELOG.md**](CHANGELOG.md) | Complete changelog |
-| [**docs/RELEASE_NOTES_v1.1.0.md**](docs/RELEASE_NOTES_v1.1.0.md) | Release notes for `v1.1.0` |
+| [**docs/RELEASE_NOTES_v1.2.0.md**](docs/RELEASE_NOTES_v1.2.0.md) | Release notes for `v1.2.0` |
 
 ---
 
